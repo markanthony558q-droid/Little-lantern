@@ -102,6 +102,8 @@ function register(router) {
       .join('');
 
     const inspire = t(locale, 'inspire');
+    const hs = (k, fallback) => { try { const r=db.prepare('SELECT value FROM settings WHERE key=?').get(k); return (r && r.value) || fallback; } catch { return fallback; } };
+    const marketsSub = hs('home_markets_sub', t(locale, 'home.markets_sub'));
 
     const body = `
 <section class="hero hero-photo">
