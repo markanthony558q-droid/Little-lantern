@@ -548,7 +548,7 @@ function register(router) {
     <h1>Sign up for a gift</h1>
     <p class="lead">Register your family. We confirm details before anything is sent. No fees, ever.</p>
     ${!open ? '<div class="notice"><strong>Signups are paused right now.</strong> Please check back soon.</div>' : ''}
-    ${sent ? '<div class="notice"><strong>Thank you ? your signup was received.</strong><p>Your signup code: <span class="mono">'+esc(ref)+'</span></p><p>Keep it safe. Use it with your phone number to <a href="/signup/login">log in to your dashboard</a>.</p></div>' : ''}
+    ${sent ? '<div class="notice"><strong>Thank you - your signup was received.</strong><p>Your signup code: <span class="mono" style="font-size:1.2rem;">'+esc(ref)+'</span></p><p>Keep this code safe. Use it with the password you created to log in to your dashboard.</p><p><a class="btn" href="/signup/login">Log in to your dashboard</a> <a class="btn btn-outline" href="/signup/status?ref='+encodeURIComponent(ref)+'">Check status</a></p></div>' : ''}
     <div class="panel">
       <form method="post" action="/signup">
         <label for="name">Full name</label>
