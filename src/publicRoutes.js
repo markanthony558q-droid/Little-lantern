@@ -113,8 +113,7 @@ function register(router) {
       <h1>${esc(t(locale, 'home.hero_title'))}</h1>
       <p class="hero-lead">${esc(t(locale, 'home.hero_sub'))}</p>
       <div class="hero-actions">
-        <a class="btn" href="/signup">Sign up</a>
-        <a class="btn btn-ghost hero-ghost" href="/signup/login">Log in</a>
+        <a class="btn" href="#giveaways">Recent gift giveaways</a>
         <a class="btn btn-ghost hero-ghost" href="#track-card">${esc(t(locale, 'home.track_title'))}</a>
       </div>
       <div class="hero-badges fade-up">
