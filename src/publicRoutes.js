@@ -128,14 +128,14 @@ function register(router) {
         <a class="btn btn-ghost hero-ghost" href="#track-card">${esc(t(locale, 'home.track_title'))}</a>
       </div>
       <div class="hero-badges fade-up">
-        <span class="hero-badge floaty">ðŸŽ Free gifts for families</span>
-        <span class="hero-badge">âœˆï¸ Careful delivery by air</span>
-        <span class="hero-badge">ðŸš¢ Delivery by sea</span>
-        <span class="hero-badge">ðŸ“¦ Track your gift online</span>
+        <span class="hero-badge floaty">Free gifts for families</span>
+        <span class="hero-badge">Careful delivery by air</span>
+        <span class="hero-badge">Delivery by sea</span>
+        <span class="hero-badge">Track your gift online</span>
       </div>
       <div class="hero-trust">
-        <span>ðŸŒ ${esc(t(locale, 'dest.open_anywhere'))}</span>
-        <span>âœ¦ ${esc(t(locale, 'footer.nofee'))}</span>
+        <span>${esc(t(locale, 'dest.open_anywhere'))}</span>
+        <span>${esc(t(locale, 'footer.nofee'))}</span>
       </div>
     </div>
   </div>
@@ -206,19 +206,34 @@ function register(router) {
     <h2>Recent gift giveaways</h2>
     <div class="grid" style="margin-top:18px;">
       <article class="card fade-up">
-        <img class="card-photo card-photo-event" src="${esc(hs('give1_img','https://images.unsplash.com/photo-1512446733611-9099a758e0e2?auto=format&fit=crop&w=900&q=80'))}" alt="${esc(hs('give1_title','Smart speaker giveaway'))}" style="height:220px;object-fit:cover;">
+        <img class="card-photo" src="${esc(hs('give1_img','/assets/hero-family.jpg'))}" alt="${esc(hs('give1_title','Smart speaker giveaway'))}" loading="eager" style="height:220px;object-fit:cover;width:100%;display:block;">
         <h3>${esc(hs('give1_title','Smart speaker giveaway'))}</h3>
         <p>A practical home gift prepared for families, packed and delivered with care.</p>
       </article>
       <article class="card fade-up">
-        <img class="card-photo card-photo-community" src="${esc(hs('give2_img','https://images.unsplash.com/photo-1511578314322-379afb476865?auto=format&fit=crop&w=900&q=80'))}" alt="${esc(hs('give2_title','Checklist event giveaway'))}" style="height:220px;object-fit:cover;">
+        <img class="card-photo" src="${esc(hs('give2_img','/assets/th.jpg'))}" alt="${esc(hs('give2_title','Checklist event giveaway'))}" loading="eager" style="height:220px;object-fit:cover;width:100%;display:block;">
         <h3>${esc(hs('give2_title','Checklist event giveaway'))}</h3>
         <p>Community gift event with simple check-in, confirmation, and happy delivery.</p>
       </article>
       <article class="card fade-up">
-        <img class="card-photo card-photo-family" src="${esc(hs('give3_img','https://images.unsplash.com/photo-1513201099705-a9746e1e201f?auto=format&fit=crop&w=900&q=80'))}" alt="${esc(hs('give3_title','Little Lantern gift package'))}" style="height:220px;object-fit:cover;">
+        <img class="card-photo" src="${esc(hs('give3_img','/assets/my.jpg'))}" alt="${esc(hs('give3_title','Little Lantern gift package'))}" loading="eager" style="height:220px;object-fit:cover;width:100%;display:block;">
         <h3>${esc(hs('give3_title','Little Lantern gift package'))}</h3>
         <p>Carefully selected gift packages for families, with tracking and support.</p>
+      </article>
+      <article class="card fade-up">
+        <img class="card-photo" src="/assets/mm.jpg" alt="Family gift delivery" loading="lazy" style="height:220px;object-fit:cover;width:100%;display:block;">
+        <h3>Family gift delivery</h3>
+        <p>Gifts delivered with care for families.</p>
+      </article>
+      <article class="card fade-up">
+        <img class="card-photo" src="/assets/id.jpg" alt="Community care package" loading="lazy" style="height:220px;object-fit:cover;width:100%;display:block;">
+        <h3>Community care package</h3>
+        <p>Thoughtful packages prepared for special moments.</p>
+      </article>
+      <article class="card fade-up">
+        <img class="card-photo" src="/assets/vn.jpg" alt="Happy delivery moment" loading="lazy" style="height:220px;object-fit:cover;width:100%;display:block;">
+        <h3>Happy delivery moment</h3>
+        <p>From our team to your family with care.</p>
       </article>
     </div>
   </div>
