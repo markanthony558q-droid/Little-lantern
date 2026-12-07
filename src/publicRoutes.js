@@ -451,6 +451,25 @@ function register(router) {
     sendHtml(ctx.res, 200, layout({ locale, t, body, langLinks: ctx.langLinks, active: 'home' }));
   });
 
+  router.get('/signup/status', (ctx) => {
+    const ref = String(ctx.query.ref || '').trim().toUpperCase();
+    const row = ref ? db.prepare('SELECT ref,status,verify_code,created_at FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) : null;
+    const body = `
+<section class="section"><div class="wrap">
+  <h1>Check signup status</h1>
+  <p class="lead">Enter your signup code.</p>
+  <div class="panel">
+    <form method="get" action="/signup/status">
+      <label for="ref">Signup code</label>
+      <input id="ref" name="ref" type="text" value="${esc(ref)}" placeholder="SU-XXXXXX" required>
+      <div class="form-actions"><button class="btn" type="submit">Check</button></div>
+    </form>
+  </div>
+  ${ref ? (row ? `<div class="panel"><p><strong>Code:</strong> <span class="mono">${esc(row.ref)}</span></p><p><strong>Status:</strong> ${esc(row.status)}</p>${row.status==='approved' && row.verify_code ? '<p><strong>Verification code:</strong> <span class="mono">'+esc(row.verify_code)+'</span></p>' : '<p class="muted">If approved, your verification code will appear here.</p>'}</div>` : '<div class="notice">Code not found. Please check and try again.</div>') : ''}
+</div></section>`;
+    sendHtml(ctx.res, 200, layout({ locale: ctx.locale, t: ctx.t, body, langLinks: ctx.langLinks, active: 'signup' }));
+  });
+
   router.post('/signup', async (ctx) => {
     const form = parseForm(await readBody(ctx.req, 64 * 1024));
     if (form.website) return redirect(ctx.res, '/signup?sent=1');
