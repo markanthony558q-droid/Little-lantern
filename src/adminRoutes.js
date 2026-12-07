@@ -317,7 +317,7 @@ ${flash(ctx.query)}
         <form method="post" action="/admin/signups/${row.id}/status">
           <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
           <select name="status">
-            ${['pending','waiting','approved','denied'].map(v=>`<option value="${v}"${row.status===v?' selected':''}>${v}</option>`).join('')}
+            ${['pending','waiting','approved','delivered','denied'].map(v=>`<option value="${v}"${row.status===v?' selected':''}>${v}</option>`).join('')}
           </select>
           <div class="form-actions"><button class="btn" type="submit">Save</button></div>
         </form>
@@ -341,7 +341,7 @@ ${flash(ctx.query)}
     const form = parseForm(await readBody(ctx.req, 16*1024));
     if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/signups?err=CSRF+check+failed');
     const id = Number(ctx.params.id);
-    const status = ['pending','waiting','approved','denied'].includes(form.status) ? form.status : 'pending';
+    const status = ['pending','waiting','approved','delivered','denied'].includes(form.status) ? form.status : 'pending';
     const row = db.prepare('SELECT * FROM signups WHERE id=?').get(id);
     let code = row && row.verify_code;
     if(status==='approved' && !code) code = String(Math.floor(100000+Math.random()*900000));

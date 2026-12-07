@@ -176,14 +176,15 @@ async function handleUpdate(update) {
         const openRow = db.prepare("SELECT value FROM settings WHERE key='signups_open'").get();
         const open = !openRow || openRow.value !== '0';
         await telegram.sendMessage(
-          '<b>Little Lantern admin bot</b>\n\nSignups: ' + (open ? '? OPEN' : '? CLOSED') + '\n\nTap an action, or use commands:\n/menu /open /close /pending\n/approve SU-XXXXXX /deny SU-XXXXXX',
+          '<b>Little Lantern admin bot</b>\n\nSignups: ' + (open ? '? OPEN' : '? CLOSED') + '\n\nTap an action, or use commands:\n/menu /open /close /pending /approved /waiting /delivered\n/approve SU-XXXXXX /deny SU-XXXXXX /deliver SU-XXXXXX',
           {
             chatId,
             replyMarkup: {
               inline_keyboard: [
                 [{ text: '? Open signups', callback_data: 'signup:open' }, { text: '? Close signups', callback_data: 'signup:close' }],
-                [{ text: '?? Pending signups', callback_data: 'signup:list' }, { text: '?? Status/counts', callback_data: 'admin:status' }],
-                [{ text: '?? Latest claims', callback_data: 'admin:claims' }, { text: '?? Open admin', url: BASE_URL + '/admin' }]
+                [{ text: '?? Pending signups', callback_data: 'signup:list' }, { text: '? Approved list', callback_data: 'signup:approved' }],
+                [{ text: '? Waiting list', callback_data: 'signup:waiting' }, { text: '?? Delivered list', callback_data: 'signup:delivered' }],
+                [{ text: '?? Status/counts', callback_data: 'admin:status' }, { text: '?? Latest claims', callback_data: 'admin:claims' }]
               ]
             }
           }
@@ -201,11 +202,21 @@ async function handleUpdate(update) {
         await telegram.sendMessage('? Signups are now CLOSED. New people cannot sign up.', { chatId });
         return { ok: true };
       }
-      if (command === '/pending') {
-        const rows = db.prepare("SELECT ref,name,phone,city,country,status FROM signups WHERE status IN ('pending','waiting') ORDER BY id DESC LIMIT 15").all();
-        if (!rows.length) { await telegram.sendMessage('No pending signups.', { chatId }); return { ok: true }; }
-        const lines = rows.map(r => '? <b>' + telegram.escapeHtml(r.ref) + '</b> ' + telegram.escapeHtml(maskName(r.name)) + ' ? ' + telegram.escapeHtml(maskPhone(r.phone)) + ' ? ' + telegram.escapeHtml(r.country||'-') + '/' + telegram.escapeHtml(r.city||'-'));
-        await telegram.sendMessage(['<b>Pending signups</b>', ...lines, '', 'Use /approve SU-XXXXXX or /deny SU-XXXXXX'].join('\n'), { chatId });
+      if (command === '/pending' || command === '/approved' || command === '/waiting' || command === '/delivered') {
+        const statusFilter = command === '/approved' ? "status='approved'" : command === '/waiting' ? "status='waiting'" : command === '/delivered' ? "status='delivered'" : "status IN ('pending','waiting')";
+        const label = command === '/approved' ? 'Approved signups' : command === '/waiting' ? 'Waiting signups' : command === '/delivered' ? 'Delivered signups' : 'Pending signups';
+        const rows = db.prepare("SELECT ref,name,phone,city,country,status FROM signups WHERE " + statusFilter + " ORDER BY id DESC LIMIT 15").all();
+        if (!rows.length) { await telegram.sendMessage('No ' + label.toLowerCase() + '.', { chatId }); return { ok: true }; }
+        const lines = rows.map(r => '- <b>' + telegram.escapeHtml(r.ref) + '</b> ' + telegram.escapeHtml(maskName(r.name)) + ' - ' + telegram.escapeHtml(maskPhone(r.phone)) + ' - ' + telegram.escapeHtml(r.country||'-') + '/' + telegram.escapeHtml(r.city||'-') + ' - ' + telegram.escapeHtml(r.status));
+        await telegram.sendMessage(['<b>' + label + '</b>', ...lines, '', 'Commands: /approve SU-XXXXXX /deny SU-XXXXXX /deliver SU-XXXXXX'].join('\n'), { chatId });
+        return { ok: true };
+      }
+      if (command === '/deliver') {
+        const ref = String(arg||'').trim().toUpperCase();
+        const row = db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref);
+        if (!row) { await telegram.sendMessage('Signup not found: ' + telegram.escapeHtml(ref), { chatId }); return { ok: true }; }
+        db.prepare("UPDATE signups SET status='delivered', updated_at=? WHERE id=?").run(now(), row.id);
+        await telegram.sendMessage('Delivered: <b>' + telegram.escapeHtml(row.ref) + '</b> (' + telegram.escapeHtml(maskName(row.name)) + ')', { chatId });
         return { ok: true };
       }
       if (command === '/approve') {
@@ -260,11 +271,21 @@ async function handleUpdate(update) {
           await telegram.sendMessage('? Signups are now CLOSED.', { chatId });
           return { ok: true };
         }
-        if (action === 'list') {
-          const rows = db.prepare("SELECT ref,name,phone,city,country,status FROM signups WHERE status IN ('pending','waiting') ORDER BY id DESC LIMIT 15").all();
-          const text = rows.length ? ('<b>Pending signups</b>\n' + rows.map(r => '? <b>' + telegram.escapeHtml(r.ref) + '</b> ' + telegram.escapeHtml(maskName(r.name)) + ' ? ' + telegram.escapeHtml(maskPhone(r.phone))).join('\n')) : 'No pending signups.';
-          await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: rows.length ? 'Pending list sent' : 'No pending signups' });
+        if (action === 'list' || action === 'approved' || action === 'waiting' || action === 'delivered') {
+          const statusFilter = action === 'approved' ? "status='approved'" : action === 'waiting' ? "status='waiting'" : action === 'delivered' ? "status='delivered'" : "status IN ('pending','waiting')";
+          const label = action === 'approved' ? 'Approved signups' : action === 'waiting' ? 'Waiting signups' : action === 'delivered' ? 'Delivered signups' : 'Pending signups';
+          const rows = db.prepare("SELECT ref,name,phone,city,country,status FROM signups WHERE " + statusFilter + " ORDER BY id DESC LIMIT 15").all();
+          const text = rows.length ? ('<b>' + label + '</b>\n' + rows.map(r => '? <b>' + telegram.escapeHtml(r.ref) + '</b> ' + telegram.escapeHtml(maskName(r.name)) + ' ? ' + telegram.escapeHtml(maskPhone(r.phone)) + ' ? ' + telegram.escapeHtml(r.status)).join('\n')) : ('No ' + label.toLowerCase() + '.');
+          await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: rows.length ? (label + ' sent') : ('No ' + label.toLowerCase()) });
           await telegram.sendMessage(text, { chatId });
+          return { ok: true };
+        }
+        if (action === 'deliver') {
+          const row = db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref);
+          if (!row) { await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Signup not found', show_alert: true }); return { ok: true }; }
+          db.prepare("UPDATE signups SET status='delivered', updated_at=? WHERE id=?").run(now(), row.id);
+          await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Marked delivered' });
+          await telegram.sendMessage('?? Marked as delivered: <b>' + telegram.escapeHtml(row.ref) + '</b> (' + telegram.escapeHtml(maskName(row.name)) + ')', { chatId });
           return { ok: true };
         }
         const row = db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref);
