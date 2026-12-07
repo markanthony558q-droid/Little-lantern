@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 
 const { db, now, GIFT_DIR } = require('./db');
 const { sendHtml, redirect, readBody, parseForm, sendFile } = require('./http');
@@ -76,9 +76,9 @@ function register(router) {
       .join('');
 
     const coming = [
-      { flag: '🌍', name: 'Africa', note: 'Coming soon' },
-      { flag: '🌏', name: 'Asia', note: 'More places coming soon' },
-      { flag: '🌍', name: 'Europe', note: 'Coming soon' }
+      { flag: 'ðŸŒ', name: 'Africa', note: 'Coming soon' },
+      { flag: 'ðŸŒ', name: 'Asia', note: 'More places coming soon' },
+      { flag: 'ðŸŒ', name: 'Europe', note: 'Coming soon' }
     ]
       .map(
         (r) => `
@@ -117,14 +117,14 @@ function register(router) {
         <a class="btn btn-ghost hero-ghost" href="#track-card">${esc(t(locale, 'home.track_title'))}</a>
       </div>
       <div class="hero-badges fade-up">
-        <span class="hero-badge floaty">🎁 Free gifts for families</span>
-        <span class="hero-badge">✈️ Careful delivery by air</span>
-        <span class="hero-badge">🚢 Delivery by sea</span>
-        <span class="hero-badge">📦 Track your gift online</span>
+        <span class="hero-badge floaty">ðŸŽ Free gifts for families</span>
+        <span class="hero-badge">âœˆï¸ Careful delivery by air</span>
+        <span class="hero-badge">ðŸš¢ Delivery by sea</span>
+        <span class="hero-badge">ðŸ“¦ Track your gift online</span>
       </div>
       <div class="hero-trust">
-        <span>🌍 ${esc(t(locale, 'dest.open_anywhere'))}</span>
-        <span>✦ ${esc(t(locale, 'footer.nofee'))}</span>
+        <span>ðŸŒ ${esc(t(locale, 'dest.open_anywhere'))}</span>
+        <span>âœ¦ ${esc(t(locale, 'footer.nofee'))}</span>
       </div>
     </div>
   </div>
@@ -161,7 +161,7 @@ function register(router) {
           <input id="track-code" name="code" type="text" placeholder="${esc(t(locale, 'home.track_placeholder'))}" autocomplete="off" spellcheck="false" required>
           <button class="btn" type="submit">${esc(t(locale, 'home.track_btn'))}</button>
         </div>
-        <p class="muted track-note">?? ${esc(t(locale, 'dest.open_anywhere'))}</p>
+        <p class="muted track-note">${esc(t(locale, 'dest.open_anywhere'))}</p>
       </form>
     </div>
   </div>
@@ -174,14 +174,14 @@ function register(router) {
     <p class="lead">Brighten every moment with LittleLantern, your trusted gifting and cargo partner. Sign up this December and receive a complimentary gift for you and your family at no cost?our way of welcoming you to a smarter, more thoughtful way to give. Whether you?re celebrating a client, rewarding your team, or surprising someone special, LittleLantern makes gifting easy, memorable, and beautifully delivered.</p>
 
     <div class="grid" style="margin-top:18px;">
-      <div class="card fade-up"><div class="service-icon">??</div><h3>A Free Gift for You and Your Family</h3><p>Join the LittleLantern community this December and receive a free gift for you and your family at no cost. It?s a simple way to experience the quality, care, and attention we put into every package.</p></div>
+      <div class="card fade-up"><div class="service-icon">🎁</div><h3>A Free Gift for You and Your Family</h3><p>Join the LittleLantern community this December and receive a free gift for you and your family at no cost. It?s a simple way to experience the quality, care, and attention we put into every package.</p></div>
       <div class="card fade-up"><div class="service-icon">?</div><h3>Thoughtful Gifts for Every Occasion</h3><p>From client appreciation and employee recognition to birthdays, farewells, and milestone celebrations, our curated gift options are chosen to leave a lasting impression.</p></div>
-      <div class="card fade-up"><div class="service-icon">??</div><h3>Gifting Backed by Reliable Cargo &amp; Delivery</h3><p>As a dedicated gifting and cargo company, we handle packaging and delivery with care?ensuring your gifts arrive safely, on time, and in perfect condition, near or far.</p></div>
+      <div class="card fade-up"><div class="service-icon">🚢</div><h3>Gifting Backed by Reliable Cargo &amp; Delivery</h3><p>As a dedicated gifting and cargo company, we handle packaging and delivery with care?ensuring your gifts arrive safely, on time, and in perfect condition, near or far.</p></div>
     </div>
     <div class="grid" style="margin-top:18px;">
-      <div class="card fade-up"><div class="service-icon">??</div><h3>Luxury Meets Practicality</h3><p>Our selections blend elegance with everyday usefulness. From premium keepsakes and branded items to practical essentials, we offer gifts people will truly value and remember.</p></div>
+      <div class="card fade-up"><div class="service-icon">💎</div><h3>Luxury Meets Practicality</h3><p>Our selections blend elegance with everyday usefulness. From premium keepsakes and branded items to practical essentials, we offer gifts people will truly value and remember.</p></div>
       <div class="card fade-up"><div class="service-icon">?</div><h3>Simple, Stress-Free Experience</h3><p>Signing up is quick and easy. Once you?re in, LittleLantern makes it simple to choose, send, and track your gifts?giving you a smooth experience from selection to delivery.</p></div>
-      <div class="card fade-up"><div class="service-icon">??</div><h3>Why Choose LittleLantern?</h3><p>LittleLantern combines the warmth of thoughtful gifting with the reliability of a cargo service you can trust. Every gift is handled with care, and every delivery is made with purpose.</p></div>
+      <div class="card fade-up"><div class="service-icon">🤝</div><h3>Why Choose LittleLantern?</h3><p>LittleLantern combines the warmth of thoughtful gifting with the reliability of a cargo service you can trust. Every gift is handled with care, and every delivery is made with purpose.</p></div>
     </div>
     <div class="notice panel" style="margin-top:18px;text-align:center;">
       <strong>Sign up with LittleLantern this December and receive your free gift for you and your family at no cost?because every great connection deserves a bright beginning.</strong>
@@ -257,24 +257,24 @@ function register(router) {
     <p class="lead">${esc(t(locale, 'inspire.sub'))}</p>
     <div class="grid inspire-grid">
       <article class="card inspire-card">
-        <div class="flag" aria-hidden="true">🇹🇭</div>
+        <div class="flag" aria-hidden="true">ðŸ‡¹ðŸ‡­</div>
         <h3>${esc(t(locale, 'inspire.th_title'))}</h3>
         <p>${esc(t(locale, 'inspire.th_text'))}</p>
         <p class="source-link"><a href="${esc(t(locale, 'inspire.th_url'))}" target="_blank" rel="noopener">${esc(t(locale, 'inspire.th_source'))}</a></p>
       </article>
       <article class="card inspire-card">
-        <div class="flag" aria-hidden="true">🇲🇾</div>
+        <div class="flag" aria-hidden="true">ðŸ‡²ðŸ‡¾</div>
         <h3>${esc(t(locale, 'inspire.my_title'))}</h3>
         <p>${esc(t(locale, 'inspire.my_text'))}</p>
       </article>
       <article class="card inspire-card">
-        <div class="flag" aria-hidden="true">🇲🇲</div>
+        <div class="flag" aria-hidden="true">ðŸ‡²ðŸ‡²</div>
         <h3>${esc(t(locale, 'inspire.mm_title'))}</h3>
         <p>${esc(t(locale, 'inspire.mm_text'))}</p>
         <p class="source-link"><a href="${esc(t(locale, 'inspire.mm_url'))}" target="_blank" rel="noopener">${esc(t(locale, 'inspire.mm_source'))}</a></p>
       </article>
       <article class="card inspire-card">
-        <div class="flag" aria-hidden="true">🇮🇩</div>
+        <div class="flag" aria-hidden="true">ðŸ‡®ðŸ‡©</div>
         <h3>${esc(t(locale, 'inspire.id_title'))}</h3>
         <p>${esc(t(locale, 'inspire.id_text'))}</p>
       </article>
@@ -418,7 +418,7 @@ function register(router) {
             }>${esc(c.label)}<span class="ch-value">${esc(c.value)}</span></a>`
           )
           .join('')}</div>`
-      : `<p class="muted">—</p>`;
+      : `<p class="muted">â€”</p>`;
 
     /* Care-hours banner: computed on the server, no client JS needed. */
     const visitorTz = String(ctx.req.headers['cf-timezone'] || '') || null;
@@ -427,7 +427,7 @@ function register(router) {
     const careText = (() => {
       if (care.state === 'online') {
         const until = care.closesAt
-          ? ` · ${t(locale, 'hours.closes').replace('{when}', care.closesAt)}`
+          ? ` Â· ${t(locale, 'hours.closes').replace('{when}', care.closesAt)}`
           : '';
         return `${esc(t(locale, 'hours.online'))}${esc(until)}`;
       }
@@ -533,6 +533,8 @@ function register(router) {
         </select>
         <label for="password">Create password</label>
         <input id="password" name="password" type="password" minlength="6" maxlength="100" required autocomplete="new-password">
+        <label for="ref_code">Referral / claim code (if any)</label>
+        <input id="ref_code" name="ref_code" type="text" maxlength="40" value="${esc(String(ctx.query.ref || ctx.query.code || ''))}" placeholder="LL-XXXXXX (optional)">
         <input type="text" name="website" tabindex="-1" autocomplete="off" class="hp" aria-hidden="true">
         <div class="form-actions"><button class="btn" type="submit"${!open ? ' disabled' : ''}>Send signup</button></div>
       </form>
@@ -701,11 +703,12 @@ function register(router) {
     const pw = auth.hashPassword(password);
     db.prepare(`INSERT INTO signups (ref,name,phone,email,city,country,locale,status,created_at,updated_at,password_salt,password_hash) VALUES (?,?,?,?,?,?,?,'pending',?,?,?,?)`)
       .run(ref,name,phone,email||null,city||null,country||null,ctx.locale,ts,ts,pw.salt,pw.hash);
-    await telegram.sendMessage('<b>New signup (pending)</b>\nCode: <code>' + telegram.escapeHtml(ref) + '</code>\nName: ' + telegram.escapeHtml(name) + '\nPhone: ' + telegram.escapeHtml(phone) + '\nEmail: ' + telegram.escapeHtml(email||'-') + '\nCity: ' + telegram.escapeHtml(city||'-') + '\nCountry: ' + telegram.escapeHtml(country||'-') + '\n\nChoose an action:', {
+    const refCode = String(form.ref_code || form.ref || ctx.query.ref || '').trim().toUpperCase();
+    await telegram.sendMessage('<b>New signup (pending)</b>\nCode: <code>' + telegram.escapeHtml(ref) + '</code>\nName: ' + telegram.escapeHtml(name) + '\nPhone: ' + telegram.escapeHtml(phone) + '\nEmail: ' + telegram.escapeHtml(email||'-') + '\nCity: ' + telegram.escapeHtml(city||'-') + '\nCountry: ' + telegram.escapeHtml(country||'-') + '\nBrought by / ref: <code>' + telegram.escapeHtml(refCode || '-') + '</code>\n\nChoose an action:', {
       replyMarkup: {
         inline_keyboard: [
-          [{ text: '? Approve', callback_data: 'signup:approve:' + ref }, { text: '? Pending/Waiting', callback_data: 'signup:wait:' + ref }],
-          [{ text: '? Deny', callback_data: 'signup:deny:' + ref }, { text: '?? Pending list', callback_data: 'signup:list' }]
+          [{ text: 'Approve', callback_data: 'signup:approve:' + ref }, { text: 'Pending/Waiting', callback_data: 'signup:wait:' + ref }],
+          [{ text: 'Deny', callback_data: 'signup:deny:' + ref }, { text: 'Pending list', callback_data: 'signup:list' }]
         ]
       }
     });
@@ -744,9 +747,9 @@ function register(router) {
 
     await telegram.notify(
       `<b>New support message</b>\n` +
-        `Name: ${telegram.escapeHtml(name || '—')}\n` +
-        `Phone: ${telegram.escapeHtml(phone || '—')}\n` +
-        `Email: ${telegram.escapeHtml(email || '—')}\n` +
+        `Name: ${telegram.escapeHtml(name || 'â€”')}\n` +
+        `Phone: ${telegram.escapeHtml(phone || 'â€”')}\n` +
+        `Email: ${telegram.escapeHtml(email || 'â€”')}\n` +
         `Locale: ${telegram.escapeHtml(ctx.locale)}\n\n` +
         telegram.escapeHtml(message.slice(0, 1200)) +
         (replyLink ? `\n\n<a href="${replyLink}">Reply on WhatsApp</a>` : '')
@@ -757,3 +760,4 @@ function register(router) {
 }
 
 module.exports = { register, listDestinations, getDestination, countryBlurb };
+
