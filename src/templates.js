@@ -47,6 +47,7 @@ function header({ locale, t, langLinks, active }) {
       ${link('home', '/')}
       ${link('destinations', '/destinations')}
       <a href="/signup"${active === 'signup' ? ' aria-current="page"' : ''}>Sign up</a>
+      <a href="/signup/login">Log in</a>
       ${link('support', '/support')}
     </nav>
     ${langSwitcher(langLinks, locale)}
