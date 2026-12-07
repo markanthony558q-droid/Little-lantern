@@ -480,7 +480,7 @@ function register(router) {
     const body = `
 <section class="section"><div class="wrap">
   <h1>Log in to your dashboard</h1>
-  <p class="lead">Use your signup code and phone number.</p>
+  <p class="lead">Use your signup code and password.</p>
   <div class="panel">
     <form method="post" action="/signup/login">
       <label for="ref">Signup code</label>
@@ -490,7 +490,9 @@ function register(router) {
       <div class="form-actions"><button class="btn" type="submit">Log in</button></div>
     </form>
   </div>
-  <p class="muted">No password needed. Your code and phone are your access.</p>
+  <p class="muted">Use the signup code you received and the password you created.</p>
+  <p class="muted">If you have any problem retrieving your details, kindly contact our customer support.</p>
+  <p><a class="btn btn-sm" href="/support">Contact customer support</a></p>
 </div></section>`;
     sendHtml(ctx.res, 200, layout({ locale: ctx.locale, t: ctx.t, body, langLinks: ctx.langLinks, active: 'signup' }));
   });
