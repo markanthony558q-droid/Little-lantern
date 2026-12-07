@@ -7,6 +7,7 @@ const telegram = require('./telegram');
 const whatsapp = require('./whatsapp');
 const visitors = require('./visitors');
 const hours = require('./hours');
+const auth = require('./auth');
 
 /* ------------------------------------------------------------------ *
  * Destination queries (locale with English fallback)
@@ -442,6 +443,8 @@ function register(router) {
           <option value="VN">Vietnam</option>
           <option value="OTHER">Other</option>
         </select>
+        <label for="password">Create password</label>
+        <input id="password" name="password" type="password" minlength="6" maxlength="100" required autocomplete="new-password">
         <input type="text" name="website" tabindex="-1" autocomplete="off" class="hp" aria-hidden="true">
         <div class="form-actions"><button class="btn" type="submit"${!open ? ' disabled' : ''}>Send signup</button></div>
       </form>
@@ -479,8 +482,8 @@ function register(router) {
     <form method="post" action="/signup/login">
       <label for="ref">Signup code</label>
       <input id="ref" name="ref" type="text" placeholder="SU-XXXXXX" required>
-      <label for="phone">Phone number</label>
-      <input id="phone" name="phone" type="text" required>
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" required autocomplete="current-password">
       <div class="form-actions"><button class="btn" type="submit">Log in</button></div>
     </form>
   </div>
@@ -492,22 +495,25 @@ function register(router) {
   router.post('/signup/login', async (ctx) => {
     const form = parseForm(await readBody(ctx.req, 32 * 1024));
     const ref = String(form.ref||'').trim().toUpperCase();
-    const phone = String(form.phone||'').trim();
-    const row = db.prepare('SELECT ref, phone FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref);
-    if (!row || String(row.phone||'').replace(/\D/g,'') !== phone.replace(/\D/g,'') || !phone) {
-      return redirect(ctx.res, '/signup/login?err=1');
-    }
-    const token = Buffer.from(row.ref + ':' + (row.phone||'')).toString('base64url');
+    const password = String(form.password||'');
+    const row = db.prepare('SELECT ref, phone, password_salt, password_hash FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref);
+    if (!row) return redirect(ctx.res, '/signup/login?err=1');
+    const ok = row.password_hash && row.password_salt
+      ? auth.verifyPassword(password, row.password_salt, row.password_hash)
+      : false;
+    if (!ok) return redirect(ctx.res, '/signup/login?err=1');
+    const token = Buffer.from(row.ref + ':' + (row.password_hash||'').slice(0,16)).toString('base64url');
     ctx.res.appendHeader('Set-Cookie', 'll_user=' + token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000');
     redirect(ctx.res, '/my');
   });
 
   router.get('/my', (ctx) => {
     const raw = (ctx.cookies && ctx.cookies.ll_user) || '';
-    let ref=''; let phone='';
-    try { const s2 = Buffer.from(raw, 'base64url').toString('utf8'); [ref,phone]=s2.split(':'); } catch {}
+    let ref=''; let key='';
+    try { const s2 = Buffer.from(raw, 'base64url').toString('utf8'); const parts=s2.split(':'); ref=parts[0]||''; key=parts[1]||''; } catch {}
     const row = ref ? db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) : null;
-    if (!row || String(row.phone||'') !== String(phone||'')) return redirect(ctx.res, '/signup/login');
+    const ok = row && ((row.password_hash && key === String(row.password_hash).slice(0,16)) || (!row.password_hash && key === String(row.phone||'')));
+    if (!ok) return redirect(ctx.res, '/signup/login');
     const statusLabel = {pending:'Pending review',waiting:'Waiting / in review',approved:'Approved',denied:'Not approved'}[row.status] || row.status;
     const statusClass = row.status==='approved' ? 'badge badge-ok' : (row.status==='waiting' ? 'badge badge-warn' : 'badge');
     const steps = [
@@ -548,10 +554,11 @@ function register(router) {
 
   router.get('/my/gift', (ctx) => {
     const raw = (ctx.cookies && ctx.cookies.ll_user) || '';
-    let ref=''; let phone='';
-    try { const s = Buffer.from(raw, 'base64url').toString('utf8'); [ref,phone]=s.split(':'); } catch {}
+    let ref=''; let key='';
+    try { const s2 = Buffer.from(raw, 'base64url').toString('utf8'); const parts=s2.split(':'); ref=parts[0]||''; key=parts[1]||''; } catch {}
     const row = ref ? db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) : null;
-    if (!row || String(row.phone||'') !== String(phone||'') || !row.gift_path) return redirect(ctx.res, '/signup/login');
+    const ok = row && ((row.password_hash && key === String(row.password_hash).slice(0,16)) || (!row.password_hash && key === String(row.phone||'')));
+    if (!ok || !row.gift_path) return redirect(ctx.res, '/signup/login');
     const p = require('node:path');
     const fs = require('node:fs');
     const safe = p.basename(row.gift_path);
@@ -570,11 +577,13 @@ function register(router) {
     const email = String(form.email||'').trim().slice(0,200);
     const city = String(form.city||'').trim().slice(0,120);
     const country = String(form.country||'').trim().slice(0,10);
-    if (!name || !phone) return redirect(ctx.res, '/signup?err=1');
+    const password = String(form.password||'');
+    if (!name || !phone || password.length < 6) return redirect(ctx.res, '/signup?err=1');
     const ref = 'SU-' + Math.random().toString(36).slice(2,8).toUpperCase();
     const ts = now();
-    db.prepare(`INSERT INTO signups (ref,name,phone,email,city,country,locale,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,'pending',?,?)`)
-      .run(ref,name,phone,email||null,city||null,country||null,ctx.locale,ts,ts);
+    const pw = auth.hashPassword(password);
+    db.prepare(`INSERT INTO signups (ref,name,phone,email,city,country,locale,status,created_at,updated_at,password_salt,password_hash) VALUES (?,?,?,?,?,?,?,'pending',?,?,?,?)`)
+      .run(ref,name,phone,email||null,city||null,country||null,ctx.locale,ts,ts,pw.salt,pw.hash);
     await telegram.sendMessage('<b>New signup (pending)</b>\nCode: <code>' + telegram.escapeHtml(ref) + '</code>\nName: ' + telegram.escapeHtml(name) + '\nPhone: ' + telegram.escapeHtml(phone) + '\nCity: ' + telegram.escapeHtml(city||'-') + '\nCountry: ' + telegram.escapeHtml(country||'-') + '\n\nChoose an action:', {
       replyMarkup: {
         inline_keyboard: [
