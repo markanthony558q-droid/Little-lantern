@@ -1,7 +1,7 @@
 'use strict';
 
-const { db, now } = require('./db');
-const { sendHtml, redirect, readBody, parseForm } = require('./http');
+const { db, now, GIFT_DIR } = require('./db');
+const { sendHtml, redirect, readBody, parseForm, sendFile } = require('./http');
 const { layout, esc, SITE_NAME, CAMPAIGN } = require('./templates');
 const telegram = require('./telegram');
 const whatsapp = require('./whatsapp');
@@ -422,7 +422,7 @@ function register(router) {
     <h1>Sign up for a gift</h1>
     <p class="lead">Register your family. We confirm details before anything is sent. No fees, ever.</p>
     ${!open ? '<div class="notice"><strong>Signups are paused right now.</strong> Please check back soon.</div>' : ''}
-    ${sent ? '<div class="notice"><strong>Thank you ? your signup was received.</strong> Your code: <span class="mono">'+esc(ref)+'</span>. Keep it safe. We will confirm by message.</div>' : ''}
+    ${sent ? '<div class="notice"><strong>Thank you ? your signup was received.</strong><p>Your signup code: <span class="mono">'+esc(ref)+'</span></p><p>Keep it safe. Use it with your phone number to <a href="/signup/login">log in to your dashboard</a>.</p></div>' : ''}
     <div class="panel">
       <form method="post" action="/signup">
         <label for="name">Full name</label>
@@ -468,6 +468,96 @@ function register(router) {
   ${ref ? (row ? `<div class="panel"><p><strong>Code:</strong> <span class="mono">${esc(row.ref)}</span></p><p><strong>Status:</strong> ${esc(row.status)}</p>${row.status==='approved' && row.verify_code ? '<p><strong>Verification code:</strong> <span class="mono">'+esc(row.verify_code)+'</span></p>' : '<p class="muted">If approved, your verification code will appear here.</p>'}</div>` : '<div class="notice">Code not found. Please check and try again.</div>') : ''}
 </div></section>`;
     sendHtml(ctx.res, 200, layout({ locale: ctx.locale, t: ctx.t, body, langLinks: ctx.langLinks, active: 'signup' }));
+  });
+
+  router.get('/signup/login', (ctx) => {
+    const body = `
+<section class="section"><div class="wrap">
+  <h1>Log in to your dashboard</h1>
+  <p class="lead">Use your signup code and phone number.</p>
+  <div class="panel">
+    <form method="post" action="/signup/login">
+      <label for="ref">Signup code</label>
+      <input id="ref" name="ref" type="text" placeholder="SU-XXXXXX" required>
+      <label for="phone">Phone number</label>
+      <input id="phone" name="phone" type="text" required>
+      <div class="form-actions"><button class="btn" type="submit">Log in</button></div>
+    </form>
+  </div>
+  <p class="muted">No password needed. Your code and phone are your access.</p>
+</div></section>`;
+    sendHtml(ctx.res, 200, layout({ locale: ctx.locale, t: ctx.t, body, langLinks: ctx.langLinks, active: 'signup' }));
+  });
+
+  router.post('/signup/login', async (ctx) => {
+    const form = parseForm(await readBody(ctx.req, 32 * 1024));
+    const ref = String(form.ref||'').trim().toUpperCase();
+    const phone = String(form.phone||'').trim();
+    const row = db.prepare('SELECT ref, phone FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref);
+    if (!row || String(row.phone||'').replace(/\D/g,'') !== phone.replace(/\D/g,'') || !phone) {
+      return redirect(ctx.res, '/signup/login?err=1');
+    }
+    const token = Buffer.from(row.ref + ':' + (row.phone||'')).toString('base64url');
+    ctx.res.appendHeader('Set-Cookie', 'll_user=' + token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000');
+    redirect(ctx.res, '/my');
+  });
+
+  router.get('/my', (ctx) => {
+    const raw = (ctx.cookies && ctx.cookies.ll_user) || '';
+    let ref=''; let phone='';
+    try { const s2 = Buffer.from(raw, 'base64url').toString('utf8'); [ref,phone]=s2.split(':'); } catch {}
+    const row = ref ? db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) : null;
+    if (!row || String(row.phone||'') !== String(phone||'')) return redirect(ctx.res, '/signup/login');
+    const statusLabel = {pending:'Pending review',waiting:'Waiting / in review',approved:'Approved',denied:'Not approved'}[row.status] || row.status;
+    const statusClass = row.status==='approved' ? 'badge badge-ok' : (row.status==='waiting' ? 'badge badge-warn' : 'badge');
+    const steps = [
+      ['1','Signup received','We received your details.'],
+      ['2','Review', row.status==='pending' ? 'Your signup is being reviewed.' : (row.status==='waiting' ? 'We need a little more time.' : (row.status==='approved' ? 'Approved.' : 'Reviewed.'))],
+      ['3','Gift', row.gift_path ? 'Your gift is ready to view.' : 'Your gift will appear here when ready.']
+    ].map(x=>`<div class="card"><span class="step-num">${x[0]}</span><h3>${esc(x[1])}</h3><p>${esc(x[2])}</p></div>`).join('');
+    const gift = row.gift_path
+      ? `<div class="panel"><h2>Your gift</h2>${row.gift_note ? '<p>'+esc(row.gift_note)+'</p>' : ''}<p><a class="btn btn-gold" href="/my/gift">Open gift</a></p></div>`
+      : `<div class="panel"><h2>Your gift</h2><p class="muted">No gift uploaded yet. When your gift is ready, it will appear here.</p></div>`;
+    const body = `
+<section class="section"><div class="wrap">
+  <p class="eyebrow eyebrow-dark">Family dashboard</p>
+  <h1>Welcome, ${esc(row.name||'friend')}</h1>
+  <p class="lead">Track your signup and gift in one place.</p>
+
+  <div class="panel track-panel">
+    <div>
+      <h2>Your status</h2>
+      <p><span class="${statusClass}">${esc(statusLabel)}</span></p>
+      <p class="muted">Signup code: <span class="mono">${esc(row.ref)}</span></p>
+      ${row.status==='approved' && row.verify_code ? '<p><strong>Verification code:</strong> <span class="mono">'+esc(row.verify_code)+'</span></p>' : '<p class="muted">If approved, your verification code will appear here.</p>'}
+    </div>
+    <div>
+      <p><strong>Name</strong><br>${esc(row.name||'-')}</p>
+      <p><strong>Phone</strong><br>${esc(row.phone||'-')}</p>
+      <p><strong>City / Country</strong><br>${esc((row.city||'-') + ' / ' + (row.country||'-'))}</p>
+    </div>
+  </div>
+
+  <div class="grid">${steps}</div>
+  ${gift}
+
+  <div class="notice"><strong>There is nothing to pay ? ever.</strong> We will never ask for fees, deposit, or customs money.</div>
+</div></section>`;
+    sendHtml(ctx.res, 200, layout({ locale: ctx.locale, t: ctx.t, body, langLinks: ctx.langLinks, active: 'signup' }));
+  });
+
+  router.get('/my/gift', (ctx) => {
+    const raw = (ctx.cookies && ctx.cookies.ll_user) || '';
+    let ref=''; let phone='';
+    try { const s = Buffer.from(raw, 'base64url').toString('utf8'); [ref,phone]=s.split(':'); } catch {}
+    const row = ref ? db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) : null;
+    if (!row || String(row.phone||'') !== String(phone||'') || !row.gift_path) return redirect(ctx.res, '/signup/login');
+    const p = require('node:path');
+    const fs = require('node:fs');
+    const safe = p.basename(row.gift_path);
+    const full = p.join(GIFT_DIR, safe);
+    if (!fs.existsSync(full)) return redirect(ctx.res, '/my');
+    return sendFile(ctx.res, full);
   });
 
   router.post('/signup', async (ctx) => {

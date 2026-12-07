@@ -286,6 +286,89 @@ ${flash(ctx.query)}
 
   /* ----------------------------- claims ----------------------------- */
 
+  router.get('/admin/signups', (ctx) => {
+    const session = requireStaff(ctx); if (!session) return;
+    const rows = db.prepare('SELECT * FROM signups ORDER BY id DESC LIMIT 200').all();
+    const body = `
+      <h1>Signups</h1>
+      <p class="muted">Approve/deny in Telegram, or update here. Upload a gift after approval.</p>
+      <div class="panel"><table><tr><th>Ref</th><th>Name</th><th>Phone</th><th>Country</th><th>Status</th><th>Code</th><th></th></tr>
+      ${rows.map(r=>`<tr><td class="mono">${esc(r.ref)}</td><td>${esc(r.name||'')}</td><td>${esc(maskPhone(r.phone||''))}</td><td>${esc(r.country||'')}</td><td>${esc(r.status)}</td><td class="mono">${esc(r.verify_code||'')}</td><td><a class="btn btn-sm" href="/admin/signups/${r.id}">Open</a></td></tr>`).join('') || '<tr><td colspan="7" class="muted">No signups yet.</td></tr>'}
+      </table></div>`;
+    sendHtml(ctx.res,200,adminPage({title:'Signups',staff:session,csrf:session.csrf,body}));
+  });
+
+  router.get('/admin/signups/:id', (ctx) => {
+    const session = requireStaff(ctx); if (!session) return;
+    const row = db.prepare('SELECT * FROM signups WHERE id=?').get(Number(ctx.params.id));
+    if(!row){ ctx.res.statusCode=404; return sendHtml(ctx.res,404,'Not found'); }
+    const body = `
+      <h1>Signup ${esc(row.ref)}</h1>
+      <div class="panel">
+        <p><strong>Name:</strong> ${esc(row.name||'')}</p>
+        <p><strong>Phone:</strong> ${esc(row.phone||'')}</p>
+        <p><strong>Email:</strong> ${esc(row.email||'')}</p>
+        <p><strong>City/Country:</strong> ${esc(row.city||'')} / ${esc(row.country||'')}</p>
+        <p><strong>Status:</strong> ${esc(row.status)}</p>
+        <p><strong>Verification code:</strong> <span class="mono">${esc(row.verify_code||'-')}</span></p>
+      </div>
+      <div class="panel">
+        <h2>Update status</h2>
+        <form method="post" action="/admin/signups/${row.id}/status">
+          <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
+          <select name="status">
+            ${['pending','waiting','approved','denied'].map(v=>`<option value="${v}"${row.status===v?' selected':''}>${v}</option>`).join('')}
+          </select>
+          <div class="form-actions"><button class="btn" type="submit">Save</button></div>
+        </form>
+      </div>
+      <div class="panel">
+        <h2>Upload gift</h2>
+        ${row.gift_path ? '<p>Current: <span class="mono">'+esc(path.basename(row.gift_path))+'</span></p>' : '<p class="muted">No gift yet.</p>'}
+        <form method="post" action="/admin/signups/${row.id}/gift" enctype="multipart/form-data">
+          <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
+          <input type="file" name="file" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" required>
+          <label for="gift_note">Note</label>
+          <input id="gift_note" name="gift_note" type="text" value="${esc(row.gift_note||'')}">
+          <div class="form-actions"><button class="btn" type="submit">Upload gift</button></div>
+        </form>
+      </div>`;
+    sendHtml(ctx.res,200,adminPage({title:'Signup '+row.ref,staff:session,csrf:session.csrf,body}));
+  });
+
+  router.post('/admin/signups/:id/status', async (ctx) => {
+    const session = requireStaff(ctx); if (!session) return;
+    const form = parseForm(await readBody(ctx.req, 16*1024));
+    if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/signups?err=CSRF+check+failed');
+    const id = Number(ctx.params.id);
+    const status = ['pending','waiting','approved','denied'].includes(form.status) ? form.status : 'pending';
+    const row = db.prepare('SELECT * FROM signups WHERE id=?').get(id);
+    let code = row && row.verify_code;
+    if(status==='approved' && !code) code = String(Math.floor(100000+Math.random()*900000));
+    db.prepare('UPDATE signups SET status=?, verify_code=?, updated_at=?, approved_at=CASE WHEN ?="approved" THEN ? ELSE approved_at END WHERE id=?')
+      .run(status, code||null, now(), status, now(), id);
+    redirect(ctx.res, '/admin/signups/'+id+'?ok=Saved');
+  });
+
+  router.post('/admin/signups/:id/gift', async (ctx) => {
+    const session = requireStaff(ctx); if (!session) return;
+    const parsed = await parseMultipart(ctx.req, 8 * 1024 * 1024);
+    const csrf = parsed.fields._csrf;
+    if (!csrfValid(session, { _csrf: csrf })) return redirect(ctx.res, '/admin/signups?err=CSRF+check+failed');
+    const id = Number(ctx.params.id);
+    const row = db.prepare('SELECT * FROM signups WHERE id=?').get(id);
+    if(!row) return redirect(ctx.res, '/admin/signups?err=Not+found');
+    const file = parsed.files.file;
+    if(!file || !file.data || !file.data.length) return redirect(ctx.res, '/admin/signups/'+id+'?err=No+file');
+    const ext = path.extname(file.filename||'').toLowerCase() || '.png';
+    const allowed = new Set(['.png','.jpg','.jpeg','.webp','.gif','.pdf']);
+    if(!allowed.has(ext)) return redirect(ctx.res, '/admin/signups/'+id+'?err=Bad+file');
+    const safeName = row.ref.replace(/[^A-Za-z0-9-]/g,'') + '-gift-' + Date.now() + ext;
+    fs.writeFileSync(path.join(GIFT_DIR, safeName), file.data);
+    db.prepare('UPDATE signups SET gift_path=?, gift_note=?, updated_at=? WHERE id=?').run(safeName, String(parsed.fields.gift_note||'').slice(0,200)||null, now(), id);
+    redirect(ctx.res, '/admin/signups/'+id+'?ok=Gift+uploaded');
+  });
+
   router.get('/admin/claims', (ctx) => {
     const session = requireStaff(ctx);
     if (!session) return;
