@@ -1,0 +1,409 @@
+﻿'use strict';
+
+const { DatabaseSync } = require('node:sqlite');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+const ROOT = path.join(__dirname, '..');
+const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
+const GIFT_DIR = path.join(DATA_DIR, 'gifts');
+
+fs.mkdirSync(DATA_DIR, { recursive: true });
+fs.mkdirSync(GIFT_DIR, { recursive: true });
+
+const db = new DatabaseSync(path.join(DATA_DIR, 'app.db'));
+db.exec('PRAGMA journal_mode = WAL;');
+db.exec('PRAGMA foreign_keys = ON;');
+// Wait rather than fail when a script and the running server write together.
+db.exec('PRAGMA busy_timeout = 5000;');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS staff (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  email         TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  salt          TEXT NOT NULL,
+  role          TEXT NOT NULL DEFAULT 'support',
+  last_login    TEXT,
+  created_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  id         TEXT PRIMARY KEY,
+  staff_id   INTEGER NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+  csrf       TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  ip         TEXT,
+  ua         TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS login_attempts (
+  id  INTEGER PRIMARY KEY AUTOINCREMENT,
+  key TEXT NOT NULL,
+  ts  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_login_attempts ON login_attempts(key, ts);
+
+CREATE TABLE IF NOT EXISTS destinations (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  country_code TEXT NOT NULL UNIQUE,
+  flag         TEXT NOT NULL DEFAULT '',
+  eligible     INTEGER NOT NULL DEFAULT 1,
+  sort_order   INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS destination_translations (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  destination_id INTEGER NOT NULL REFERENCES destinations(id) ON DELETE CASCADE,
+  locale         TEXT NOT NULL,
+  name           TEXT NOT NULL,
+  blurb          TEXT NOT NULL DEFAULT '',
+  cities         TEXT NOT NULL DEFAULT '',
+  UNIQUE (destination_id, locale)
+);
+
+CREATE TABLE IF NOT EXISTS claims (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  ref            TEXT NOT NULL UNIQUE,
+  token_hash     TEXT NOT NULL UNIQUE,
+  token_enc      TEXT,
+  destination_id INTEGER REFERENCES destinations(id),
+  family_name    TEXT,
+  phone          TEXT,
+  city           TEXT,
+  locale         TEXT NOT NULL DEFAULT 'en',
+  status         TEXT NOT NULL DEFAULT 'reserved',
+  gift_path      TEXT,
+  gift_note      TEXT,
+  created_at     TEXT NOT NULL,
+  expires_at     TEXT,
+  claimed_at     TEXT,
+  updated_at     TEXT NOT NULL,
+  created_by     INTEGER REFERENCES staff(id)
+);
+CREATE INDEX IF NOT EXISTS idx_claims_status ON claims(status);
+
+CREATE TABLE IF NOT EXISTS claim_events (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  claim_id   INTEGER NOT NULL REFERENCES claims(id) ON DELETE CASCADE,
+  status     TEXT NOT NULL,
+  note       TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS support_messages (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  name       TEXT,
+  email      TEXT,
+  message    TEXT NOT NULL,
+  locale     TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS translations (
+  id     INTEGER PRIMARY KEY AUTOINCREMENT,
+  locale TEXT NOT NULL,
+  key    TEXT NOT NULL,
+  value  TEXT NOT NULL,
+  UNIQUE (locale, key)
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  staff_id   INTEGER,
+  action     TEXT NOT NULL,
+  entity     TEXT,
+  entity_id  TEXT,
+  detail     TEXT,
+  ip         TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+  key   TEXT PRIMARY KEY,
+  value TEXT
+);
+
+/*
+ * Visitor pings: one row per page view worth reporting.
+ * Kept deliberately small and boring â€” who asked for what page, from
+ * roughly where. No fingerprinting, no cross-site identifiers.
+ */
+CREATE TABLE IF NOT EXISTS visits (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  visitor_id   TEXT,
+  ip           TEXT,
+  country_code TEXT,
+  country_name TEXT,
+  flag         TEXT,
+  city         TEXT,
+  region       TEXT,
+  timezone     TEXT,
+  path         TEXT,
+  referrer     TEXT,
+  user_agent   TEXT,
+  locale       TEXT,
+  created_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_visits_created ON visits(created_at);
+CREATE INDEX IF NOT EXISTS idx_visits_visitor ON visits(visitor_id);
+`);
+
+/* ------------------------------------------------------------------ *
+ * Migrations â€” additive only, safe to run on every boot
+ * ------------------------------------------------------------------ */
+
+function hasColumn(table, column) {
+  return db
+    .prepare(`PRAGMA table_info(${table})`)
+    .all()
+    .some((c) => c.name === column);
+}
+
+function addColumn(table, column, definition) {
+  if (hasColumn(table, column)) return;
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+}
+
+// Support conversations gained a channel, a reply direction and a handler
+// for the person on the other end (a phone number, a LINE id, an email).
+addColumn('support_messages', 'channel', "TEXT NOT NULL DEFAULT 'web'");
+addColumn('support_messages', 'handle', 'TEXT');
+addColumn('support_messages', 'direction', "TEXT NOT NULL DEFAULT 'in'");
+addColumn('support_messages', 'staff_id', 'INTEGER');
+addColumn('support_messages', 'status', "TEXT NOT NULL DEFAULT 'new'");
+
+// Families can now give an email address, and can opt out of bulk email.
+addColumn('claims', 'email', 'TEXT');
+addColumn('claims', 'email_optout', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('claims', 'optout_token', 'TEXT');
+// Package / delivery tracking (admin-set). Optional carrier link is shown to the family.
+addColumn('claims', 'tracking_number', 'TEXT');
+addColumn('claims', 'tracking_carrier', 'TEXT');
+addColumn('claims', 'tracking_url', 'TEXT');
+addColumn('claims', 'tracking_status', 'TEXT');
+addColumn('claims', 'tracking_note', 'TEXT');
+addColumn('claims', 'gift_preference', 'TEXT');
+
+// Every claim needs an opt-out token, including ones created before this
+// column existed. Without it the "stop emailing me" link cannot work.
+{
+  const missing = db.prepare('SELECT id FROM claims WHERE optout_token IS NULL').all();
+  if (missing.length) {
+    const update = db.prepare('UPDATE claims SET optout_token = ? WHERE id = ?');
+    for (const row of missing) {
+      update.run(crypto.randomBytes(18).toString('base64url'), row.id);
+    }
+  }
+}
+
+// What we sent, to whom, and what the provider said. Kept even when email
+// is switched off, so nothing is ever silently "sent".
+db.exec(`
+CREATE TABLE IF NOT EXISTS emails (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  claim_id   INTEGER,
+  to_email   TEXT NOT NULL,
+  subject    TEXT NOT NULL,
+  body       TEXT,
+  provider   TEXT,
+  status     TEXT NOT NULL DEFAULT 'queued',
+  error      TEXT,
+  segment    TEXT,
+  staff_id   INTEGER,
+  created_at TEXT NOT NULL,
+  sent_at    TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_emails_created ON emails(created_at);
+CREATE INDEX IF NOT EXISTS idx_emails_claim ON emails(claim_id);
+`);
+
+/* ------------------------------------------------------------------ *
+ * Helpers
+ * ------------------------------------------------------------------ */
+
+const now = () => new Date().toISOString();
+
+function getSetting(key, fallback = null) {
+  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
+  return row ? row.value : fallback;
+}
+
+function setSetting(key, value) {
+  db.prepare(
+    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+  ).run(key, String(value));
+}
+
+function audit({ staffId = null, action, entity = null, entityId = null, detail = null, ip = null }) {
+  db.prepare(
+    `INSERT INTO audit_log (staff_id, action, entity, entity_id, detail, ip, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).run(staffId, action, entity, entityId === null ? null : String(entityId), detail, ip, now());
+}
+
+/* ------------------------------------------------------------------ *
+ * Seed destinations
+ * ------------------------------------------------------------------ */
+
+const SEED_DESTINATIONS = [
+  {
+    code: 'TH', flag: 'ðŸ‡¹ðŸ‡­', order: 1,
+    names: { en: 'Thailand', th: 'à¸›à¸£à¸°à¹€à¸—à¸¨à¹„à¸—à¸¢', ms: 'Thailand', id: 'Thailand', my: 'á€‘á€­á€¯á€„á€ºá€¸á€”á€­á€¯á€„á€ºá€„á€¶' },
+    cities: {
+      en: 'Bangkok, Chiang Mai',
+      th: 'à¸à¸£à¸¸à¸‡à¹€à¸—à¸žà¸¯, à¹€à¸Šà¸µà¸¢à¸‡à¹ƒà¸«à¸¡à¹ˆ',
+      ms: 'Bangkok, Chiang Mai',
+      id: 'Bangkok, Chiang Mai',
+      my: 'á€˜á€”á€ºá€€á€±á€¬á€€á€ºáŠ á€á€»á€„á€ºá€¸á€™á€­á€¯á€„á€º'
+    }
+  },
+  {
+    code: 'MY', flag: 'ðŸ‡²ðŸ‡¾', order: 2,
+    names: { en: 'Malaysia', th: 'à¸¡à¸²à¹€à¸¥à¹€à¸‹à¸µà¸¢', ms: 'Malaysia', id: 'Malaysia', my: 'á€™á€œá€±á€¸á€›á€¾á€¬á€¸' },
+    cities: {
+      en: 'Kuala Lumpur, Penang',
+      th: 'à¸à¸±à¸§à¸¥à¸²à¸¥à¸±à¸¡à¹€à¸›à¸­à¸£à¹Œ, à¸›à¸µà¸™à¸±à¸‡',
+      ms: 'Kuala Lumpur, Pulau Pinang',
+      id: 'Kuala Lumpur, Penang',
+      my: 'á€€á€½á€¬á€œá€¬á€œá€™á€ºá€•á€°áŠ á€•á€®á€”á€”á€º'
+    }
+  },
+  {
+    code: 'MM', flag: 'ðŸ‡²ðŸ‡²', order: 3,
+    names: { en: 'Myanmar', th: 'à¹€à¸¡à¸µà¸¢à¸™à¸¡à¸²', ms: 'Myanmar', id: 'Myanmar', my: 'á€™á€¼á€”á€ºá€™á€¬' },
+    cities: {
+      en: 'Yangon, Mandalay',
+      th: 'à¸¢à¹ˆà¸²à¸‡à¸à¸¸à¹‰à¸‡, à¸¡à¸±à¸“à¸‘à¸°à¹€à¸¥à¸¢à¹Œ',
+      ms: 'Yangon, Mandalay',
+      id: 'Yangon, Mandalay',
+      my: 'á€›á€”á€ºá€€á€¯á€”á€ºáŠ á€™á€”á€¹á€á€œá€±á€¸'
+    }
+  },
+  {
+    code: 'ID', flag: 'ðŸ‡®ðŸ‡©', order: 4,
+    names: { en: 'Indonesia', th: 'à¸­à¸´à¸™à¹‚à¸”à¸™à¸µà¹€à¸‹à¸µà¸¢', ms: 'Indonesia', id: 'Indonesia', my: 'á€¡á€„á€ºá€’á€­á€¯á€”á€®á€¸á€›á€¾á€¬á€¸' },
+    cities: {
+      en: 'Jakarta, Surabaya',
+      th: 'à¸ˆà¸²à¸à¸²à¸£à¹Œà¸•à¸², à¸ªà¸¸à¸£à¸²à¸šà¸²à¸¢à¸²',
+      ms: 'Jakarta, Surabaya',
+      id: 'Jakarta, Surabaya',
+      my: 'á€‚á€»á€€á€¬á€á€¬áŠ á€†á€°á€›á€¬á€˜á€¬á€šá€¬'
+    }
+  }
+];
+
+function seedDestinations() {
+  const count = db.prepare('SELECT COUNT(*) AS c FROM destinations').get().c;
+  if (count > 0) return;
+
+  const insertDest = db.prepare(
+    'INSERT INTO destinations (country_code, flag, eligible, sort_order) VALUES (?, ?, 1, ?)'
+  );
+  const insertTr = db.prepare(
+    `INSERT INTO destination_translations (destination_id, locale, name, blurb, cities)
+     VALUES (?, ?, ?, ?, ?)`
+  );
+
+  for (const d of SEED_DESTINATIONS) {
+    const res = insertDest.run(d.code, d.flag, d.order);
+    const id = Number(res.lastInsertRowid);
+    for (const locale of ['en', 'th', 'ms', 'my', 'id']) {
+      insertTr.run(id, locale, d.names[locale] || d.names.en, '', d.cities[locale] || d.cities.en);
+    }
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Claim helpers
+ * ------------------------------------------------------------------ */
+
+const REF_ALPHABET = 'ACDEFGHJKLMNPQRTUVWXY34679';
+
+function newRef() {
+  let out = 'LL-';
+  for (let i = 0; i < 6; i++) {
+    out += REF_ALPHABET[crypto.randomInt(0, REF_ALPHABET.length)];
+  }
+  return out;
+}
+
+function newToken() {
+  return crypto.randomBytes(18).toString('base64url');
+}
+
+function hashToken(token) {
+  return crypto.createHash('sha256').update(String(token)).digest('hex');
+}
+
+/* ------------------------------------------------------------------ *
+ * Token custody
+ *
+ * Claim links are looked up by SHA-256 hash. To let an admin re-open a
+ * claim link later, the raw token is stored encrypted with AES-256-GCM
+ * under a key kept outside the database (data/secret.key). A stolen
+ * copy of app.db alone is therefore not enough to use the links.
+ * ------------------------------------------------------------------ */
+
+function loadSecretKey() {
+  const file = path.join(DATA_DIR, 'secret.key');
+  if (fs.existsSync(file)) {
+    const hex = fs.readFileSync(file, 'utf8').trim();
+    if (hex.length === 64) return Buffer.from(hex, 'hex');
+  }
+  const key = crypto.randomBytes(32);
+  fs.writeFileSync(file, key.toString('hex'), { mode: 0o600 });
+  return key;
+}
+
+const SECRET_KEY = loadSecretKey();
+
+function encryptToken(plain) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', SECRET_KEY, iv);
+  const ciphertext = Buffer.concat([cipher.update(String(plain), 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return Buffer.concat([iv, tag, ciphertext]).toString('base64url');
+}
+
+function decryptToken(payload) {
+  try {
+    const raw = Buffer.from(String(payload), 'base64url');
+    const iv = raw.subarray(0, 12);
+    const tag = raw.subarray(12, 28);
+    const ciphertext = raw.subarray(28);
+    const decipher = crypto.createDecipheriv('aes-256-gcm', SECRET_KEY, iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
+function addEvent(claimId, status, note = null) {
+  db.prepare(
+    'INSERT INTO claim_events (claim_id, status, note, created_at) VALUES (?, ?, ?, ?)'
+  ).run(claimId, status, note, now());
+}
+
+seedDestinations();
+
+module.exports = {
+  db,
+  ROOT,
+  DATA_DIR,
+  GIFT_DIR,
+  now,
+  getSetting,
+  setSetting,
+  audit,
+  newRef,
+  newToken,
+  hashToken,
+  encryptToken,
+  decryptToken,
+  addEvent
+};
+

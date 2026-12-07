@@ -33,12 +33,12 @@ const sha256 = (value) => crypto.createHash('sha256').update(String(value)).dige
 
 /* ---------------------------- sessions ----------------------------- */
 
-function createSession(db, staffId, ip, ua) {
+async function createSession(db, staffId, ip, ua) {
   const id = newSessionId();
   const csrf = newCsrf();
   const expiresAt = Date.now() + SESSION_TTL_MS;
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO sessions (id, staff_id, csrf, expires_at, ip, ua, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?)`
   ).run(id, staffId, csrf, expiresAt, ip || null, ua || null, new Date().toISOString());
@@ -46,9 +46,9 @@ function createSession(db, staffId, ip, ua) {
   return { id, csrf, expiresAt };
 }
 
-function getSession(db, sessionId) {
+async function getSession(db, sessionId) {
   if (!sessionId) return null;
-  const row = db
+  const row = await db
     .prepare(
       `SELECT s.id, s.csrf, s.expires_at, s.staff_id, st.email, st.role
          FROM sessions s
@@ -59,19 +59,19 @@ function getSession(db, sessionId) {
 
   if (!row) return null;
   if (Number(row.expires_at) < Date.now()) {
-    destroySession(db, sessionId);
+    await destroySession(db, sessionId);
     return null;
   }
   return row;
 }
 
-function destroySession(db, sessionId) {
+async function destroySession(db, sessionId) {
   if (!sessionId) return;
-  db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionId);
+  await db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionId);
 }
 
-function purgeExpiredSessions(db) {
-  db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
+async function purgeExpiredSessions(db) {
+  await db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
 }
 
 module.exports = {

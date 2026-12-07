@@ -255,19 +255,19 @@ initSchema();
 
 const now = () => new Date().toISOString();
 
-function getSetting(key, fallback = null) {
-  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
+async function getSetting(key, fallback = null) {
+  const row = await db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
   return row ? row.value : fallback;
 }
 
-function setSetting(key, value) {
-  db.prepare(
+async function setSetting(key, value) {
+  await db.prepare(
     'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
   ).run(key, String(value));
 }
 
-function audit({ staffId = null, action, entity = null, entityId = null, detail = null, ip = null }) {
-  db.prepare(
+async function audit({ staffId = null, action, entity = null, entityId = null, detail = null, ip = null }) {
+  await db.prepare(
     `INSERT INTO audit_log (staff_id, action, entity, entity_id, detail, ip, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?)`
   ).run(staffId, action, entity, entityId === null ? null : String(entityId), detail, ip, now());
