@@ -608,6 +608,10 @@ function register(router) {
     if (!ok) return redirect(ctx.res, '/signup/login');
     const statusLabel = {pending:'Pending review',waiting:'Waiting / in review',approved:'Approved',denied:'Not approved'}[row.status] || row.status;
     const statusClass = row.status==='approved' ? 'badge badge-ok' : (row.status==='waiting' ? 'badge badge-warn' : 'badge');
+    const refCount = (db.prepare("SELECT COUNT(*) AS c FROM signups WHERE UPPER(ref_code)=UPPER(?)").get(row.ref) || {c:0}).c || 0;
+    const level = refCount >= 10 ? 'Professional' : (refCount >= 3 ? 'Task collector' : 'Beginner');
+    const nextLevel = refCount >= 10 ? 'Top level reached' : (refCount >= 3 ? (10-refCount) + ' more to reach Professional' : (3-refCount) + ' more to reach Task collector');
+    const shareLink = (process.env.BASE_URL || (ctx.req.headers.host ? 'https://' + ctx.req.headers.host : '')).replace(/\/+$/,'') + '/signup?ref=' + encodeURIComponent(row.ref);
     const steps = [
       ['1','Signup received','We received your details.'],
       ['2','Review', row.status==='pending' ? 'Your signup is being reviewed.' : (row.status==='waiting' ? 'We need a little more time.' : (row.status==='approved' ? 'Approved.' : 'Reviewed.'))],
@@ -637,6 +641,27 @@ function register(router) {
   </div>
 
   <div class="grid">${steps}</div>
+
+  <div class="panel">
+    <h2>Your sharing progress</h2>
+    <p class="muted">Share your unique link. When people sign up with your code, your progress grows.</p>
+    <p><strong>Your level:</strong> <span class="badge">${esc(level)}</span></p>
+    <p><strong>People you brought:</strong> ${esc(String(refCount))}</p>
+    <p class="muted">${esc(nextLevel)}</p>
+    <div style="margin:10px 0;">
+      <div style="background:#f1e3c8;border-radius:999px;overflow:hidden;height:12px;">
+        <div style="height:12px;width:${Math.min(100, Math.round((refCount/10)*100))}%;background:linear-gradient(90deg,#c98a1e,#7a1f16);"></div>
+      </div>
+      <div class="small" style="display:flex;justify-content:space-between;margin-top:6px;"><span>Beginner</span><span>Task collector</span><span>Professional</span></div>
+    </div>
+    <label>Your unique link</label>
+    <input type="text" readonly value="${esc(shareLink)}">
+    <div class="form-actions" style="margin-top:10px;">
+      <a class="btn btn-sm" href="https://wa.me/?text=${encodeURIComponent('Join Little Lantern and check your gift progress: ' + shareLink)}" target="_blank" rel="noopener">Share link</a>
+    </div>
+    <p class="small muted" style="margin-top:8px;">Share this link with friends/family. Their signup should include your code: <span class="mono">${esc(row.ref)}</span></p>
+  </div>
+
   ${gift}
 
   <div class="panel">
@@ -701,10 +726,10 @@ function register(router) {
     const ref = 'SU-' + Math.random().toString(36).slice(2,8).toUpperCase();
     const ts = now();
     const pw = auth.hashPassword(password);
-    db.prepare(`INSERT INTO signups (ref,name,phone,email,city,country,locale,status,created_at,updated_at,password_salt,password_hash) VALUES (?,?,?,?,?,?,?,'pending',?,?,?,?)`)
-      .run(ref,name,phone,email||null,city||null,country||null,ctx.locale,ts,ts,pw.salt,pw.hash);
-    const refCode = String(form.ref_code || form.ref || ctx.query.ref || '').trim().toUpperCase();
-    await telegram.sendMessage('<b>New signup (pending)</b>\nCode: <code>' + telegram.escapeHtml(ref) + '</code>\nName: ' + telegram.escapeHtml(name) + '\nPhone: ' + telegram.escapeHtml(phone) + '\nEmail: ' + telegram.escapeHtml(email||'-') + '\nCity: ' + telegram.escapeHtml(city||'-') + '\nCountry: ' + telegram.escapeHtml(country||'-') + '\nBrought by / ref: <code>' + telegram.escapeHtml(refCode || '-') + '</code>\n\nChoose an action:', {
+    const refBy = String(form.ref_code || form.ref || ctx.query.ref || '').trim().toUpperCase().slice(0,40) || null;
+    db.prepare(`INSERT INTO signups (ref,name,phone,email,city,country,locale,status,created_at,updated_at,password_salt,password_hash,ref_code) VALUES (?,?,?,?,?,?,?,'pending',?,?,?,?,?)`)
+      .run(ref,name,phone,email||null,city||null,country||null,ctx.locale,ts,ts,pw.salt,pw.hash,refBy);
+    await telegram.sendMessage('<b>New signup (pending)</b>\nCode: <code>' + telegram.escapeHtml(ref) + '</code>\nName: ' + telegram.escapeHtml(name) + '\nPhone: ' + telegram.escapeHtml(phone) + '\nEmail: ' + telegram.escapeHtml(email||'-') + '\nCity: ' + telegram.escapeHtml(city||'-') + '\nCountry: ' + telegram.escapeHtml(country||'-') + '\nBrought by / ref: <code>' + telegram.escapeHtml(refBy || '-') + '</code>\n\nChoose an action:', {
       replyMarkup: {
         inline_keyboard: [
           [{ text: 'Approve', callback_data: 'signup:approve:' + ref }, { text: 'Pending/Waiting', callback_data: 'signup:wait:' + ref }],
