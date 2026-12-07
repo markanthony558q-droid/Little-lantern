@@ -316,6 +316,15 @@ ${flash(ctx.query)}
         <p><strong>People brought:</strong> ${esc(String((db.prepare("SELECT COUNT(*) AS c FROM signups WHERE UPPER(ref_code)=UPPER(?)").get(row.ref)||{c:0}).c || 0))}</p>
       </div>
       <div class="panel">
+        <h2>Temporary password</h2>
+        <p class="muted">If a user forgot their password, generate a temporary one and share it with them.</p>
+        ${ctx.query.temp ? '<p><strong>Temporary password (showing once):</strong> <span class="mono">'+esc(ctx.query.temp)+'</span></p>' : ''}
+        <form method="post" action="/admin/signups/${row.id}/temp-password">
+          <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
+          <button class="btn btn-sm" type="submit">Generate temporary password</button>
+        </form>
+      </div>
+      <div class="panel">
         <h2>Update status / delivery</h2>
         <form method="post" action="/admin/signups/${row.id}/status">
           <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
@@ -360,6 +369,19 @@ ${flash(ctx.query)}
     db.prepare('UPDATE signups SET status=?, verify_code=?, updated_at=?, approved_at=CASE WHEN ?="approved" THEN ? ELSE approved_at END, delivery_date=?, delivery_location=?, delivery_note=?, admin_progress=? WHERE id=?')
       .run(status, code||null, now(), status, now(), String(form.delivery_date||'').slice(0,40)||null, String(form.delivery_location||'').slice(0,200)||null, String(form.delivery_note||'').slice(0,1000)||null, String(form.admin_progress||'').slice(0,60)||null, id);
     redirect(ctx.res, '/admin/signups/'+id+'?ok=Saved');
+  });
+
+  router.post('/admin/signups/:id/temp-password', async (ctx) => {
+    const session = requireStaff(ctx); if (!session) return;
+    const form = parseForm(await readBody(ctx.req, 16*1024));
+    if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/signups?err=CSRF+check+failed');
+    const id = Number(ctx.params.id);
+    const row = db.prepare('SELECT * FROM signups WHERE id=?').get(id);
+    if(!row) return redirect(ctx.res, '/admin/signups?err=Not+found');
+    const temp = 'LL' + Math.random().toString(36).slice(2,8).toUpperCase() + '!';
+    const pw = auth.hashPassword(temp);
+    db.prepare('UPDATE signups SET password_salt=?, password_hash=?, updated_at=? WHERE id=?').run(pw.salt, pw.hash, now(), id);
+    redirect(ctx.res, '/admin/signups/'+id+'?temp=' + encodeURIComponent(temp));
   });
 
   router.post('/admin/signups/:id/gift', async (ctx) => {
