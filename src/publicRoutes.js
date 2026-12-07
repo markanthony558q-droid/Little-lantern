@@ -644,7 +644,7 @@ function register(router) {
 
   <div class="panel">
     <h2>Your sharing progress</h2>
-    <p class="muted">Share your unique link. When people sign up with your code, your progress grows.</p>
+    <p class="muted">Don?t keep it to yourself ? share your unique link with family and friends so they can sign up too. When people sign up with your code, your progress grows.</p>
     <p><strong>Your level:</strong> <span class="badge">${esc(level)}</span></p>
     <p><strong>People you brought:</strong> ${esc(String(refCount))}</p>
     <p class="muted">${esc(nextLevel)}</p>
@@ -659,7 +659,7 @@ function register(router) {
     <div class="form-actions" style="margin-top:10px;">
       <a class="btn btn-sm" href="https://wa.me/?text=${encodeURIComponent('Join Little Lantern and check your gift progress: ' + shareLink)}" target="_blank" rel="noopener">Share link</a>
     </div>
-    <p class="small muted" style="margin-top:8px;">Share this link with friends/family. Their signup should include your code: <span class="mono">${esc(row.ref)}</span></p>
+    <p class="small muted" style="margin-top:8px;">Share this with family and friends. Their signup should include your code: <span class="mono">${esc(row.ref)}</span></p>
   </div>
 
   ${gift}
