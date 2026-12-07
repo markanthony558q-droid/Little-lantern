@@ -63,16 +63,27 @@ function register(router) {
     const destinations = listDestinations(locale);
 
     const cards = destinations
-      .map(
-        (d) => `
-        <a class="card card-photo card-photo-${esc(d.country_code.toLowerCase())}" href="/destinations/${esc(d.country_code.toLowerCase())}">
-          <div class="card-photo-inner">
+      .map((d) => {
+        const code = String(d.country_code || '').toLowerCase();
+        const photos = {
+          th: 'https://images.unsplash.com/photo-1528181304800-259b08848526?auto=format&fit=crop&w=1200&q=80',
+          my: 'https://images.unsplash.com/photo-1596422846543-75c6fc197f07?auto=format&fit=crop&w=1200&q=80',
+          mm: 'https://images.unsplash.com/photo-1548013146-72479768bada?auto=format&fit=crop&w=1200&q=80',
+          id: 'https://images.unsplash.com/photo-1537996194471-e657df975ab4?auto=format&fit=crop&w=1200&q=80',
+          vn: 'https://images.unsplash.com/photo-1528127269322-539801943592?auto=format&fit=crop&w=1200&q=80'
+        };
+        const photo = photos[code] || photos.th;
+        return `
+        <a class="card card-photo" href="/destinations/${esc(code)}" style="position:relative;overflow:hidden;min-height:260px;display:flex;align-items:flex-end;padding:0;background:#6a4a35;">
+          <img src="${photo}" alt="${esc(d.name)}" loading="eager" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;">
+          <div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.58));"></div>
+          <div class="card-photo-inner" style="position:relative;z-index:2;padding:18px;">
             <div class="flag" aria-hidden="true">${esc(d.flag)}</div>
             <h3>${esc(d.name)}</h3>
             <p>${esc(countryBlurb(d, locale, t))}</p>
           </div>
-        </a>`
-      )
+        </a>`;
+      })
       .join('');
 
     const coming = [
@@ -291,16 +302,27 @@ function register(router) {
     const destinations = listDestinations(locale);
 
     const cards = destinations
-      .map(
-        (d) => `
-        <a class="card card-photo card-photo-${esc(d.country_code.toLowerCase())}" href="/destinations/${esc(d.country_code.toLowerCase())}">
-          <div class="card-photo-inner">
+      .map((d) => {
+        const code = String(d.country_code || '').toLowerCase();
+        const photos = {
+          th: 'https://images.unsplash.com/photo-1528181304800-259b08848526?auto=format&fit=crop&w=1200&q=80',
+          my: 'https://images.unsplash.com/photo-1596422846543-75c6fc197f07?auto=format&fit=crop&w=1200&q=80',
+          mm: 'https://images.unsplash.com/photo-1548013146-72479768bada?auto=format&fit=crop&w=1200&q=80',
+          id: 'https://images.unsplash.com/photo-1537996194471-e657df975ab4?auto=format&fit=crop&w=1200&q=80',
+          vn: 'https://images.unsplash.com/photo-1528127269322-539801943592?auto=format&fit=crop&w=1200&q=80'
+        };
+        const photo = photos[code] || photos.th;
+        return `
+        <a class="card card-photo" href="/destinations/${esc(code)}" style="position:relative;overflow:hidden;min-height:260px;display:flex;align-items:flex-end;padding:0;background:#6a4a35;">
+          <img src="${photo}" alt="${esc(d.name)}" loading="eager" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;">
+          <div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.58));"></div>
+          <div class="card-photo-inner" style="position:relative;z-index:2;padding:18px;">
             <div class="flag" aria-hidden="true">${esc(d.flag)}</div>
             <h3>${esc(d.name)}</h3>
             <p>${esc(t(locale, 'dest.cities'))}: ${esc(d.cities)}</p>
           </div>
-        </a>`
-      )
+        </a>`;
+      })
       .join('');
 
     const body = `
