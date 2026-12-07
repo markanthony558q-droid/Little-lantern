@@ -563,7 +563,7 @@ function register(router) {
       <div class="form-actions"><button class="btn" type="submit">Save identification</button></div>
     </form>
   </div>
-  <div class="notice"><strong>Important:</strong> Come back and log in to check if you are approved and qualified. If approved, submit your preferred means of identification here so we can confirm delivery. <br><strong>There is nothing to pay ? ever.</strong></div>
+  <div class="notice"><strong>Important:</strong> Come back and log in to check if you are approved and qualified. If approved, submit your preferred means of identification here so we can confirm delivery.<br>If you have any problem retrieving your details, kindly contact our customer support. <a class="btn btn-sm" href="/support">Contact support</a><br><strong>There is nothing to pay ? ever.</strong></div>
 </div></section>`;
     sendHtml(ctx.res, 200, layout({ locale: ctx.locale, t: ctx.t, body, langLinks: ctx.langLinks, active: 'signup' }));
   });
