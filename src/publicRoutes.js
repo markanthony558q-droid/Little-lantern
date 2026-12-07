@@ -644,7 +644,7 @@ function register(router) {
 
   <div class="panel">
     <h2>Your sharing progress</h2>
-    <p class="muted">Don?t keep it to yourself ? share your unique link with family and friends so they can sign up too. When people sign up with your code, your progress grows.</p>
+    <p class="muted">Don?t keep it to yourself ? share your unique link with family and friends so they can sign up too. Share for a chance to win big gift delivery to your door, step by step. When people sign up with your code, your progress grows.</p>
     <p><strong>Your level:</strong> <span class="badge">${esc(level)}</span></p>
     <p><strong>People you brought:</strong> ${esc(String(refCount))}</p>
     <p class="muted">${esc(nextLevel)}</p>
