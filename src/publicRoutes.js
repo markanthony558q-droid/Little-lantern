@@ -663,6 +663,7 @@ function register(router) {
   <h1>Welcome, ${esc(row.name||'friend')}</h1>
   <p class="lead">Track your signup and gift in one place.</p>
   ${ctx.query.welcome==='1' ? '<div class="notice"><strong>Welcome! Your account is ready.</strong><p>Your signup code is: <span class="mono" style="font-size:1.1rem;">'+esc(row.ref)+'</span></p><p>Save this code and your password. You can log in anytime to check your dashboard.</p></div>' : ''}
+  ${ctx.query.pw==='1' ? '<div class="notice"><strong>Password updated.</strong></div>' : ''}
 
   <div class="panel track-panel">
     <div>
@@ -723,8 +724,33 @@ function register(router) {
     </form>
   </div>
   <div class="notice"><strong>Important:</strong> Come back and log in to check if you are approved and qualified. If approved, submit your preferred means of identification here so we can confirm delivery.<br>If you have any problem retrieving your details, kindly contact our customer support. <a class="btn btn-sm" href="/support">Contact support</a><br><strong>There is nothing to pay ? ever.</strong></div>
+
+  <div class="panel">
+    <h2>Change password</h2>
+    <form method="post" action="/my/password">
+      <label for="new_password">New password</label>
+      <input id="new_password" name="new_password" type="password" minlength="6" required>
+      <div class="form-actions"><button class="btn btn-sm" type="submit">Save new password</button></div>
+    </form>
+  </div>
 </div></section>`;
     sendHtml(ctx.res, 200, layout({ locale: ctx.locale, t: ctx.t, body, langLinks: ctx.langLinks, active: 'signup' }));
+  });
+
+  router.post('/my/password', async (ctx) => {
+    const raw = (ctx.cookies && ctx.cookies.ll_user) || '';
+    let ref=''; let key=''; try { const s2 = Buffer.from(raw, 'base64url').toString('utf8'); const parts=s2.split(':'); ref=parts[0]||''; key=parts[1]||''; } catch {}
+    const row = ref ? db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) : null;
+    const ok = row && ((row.password_hash && key === String(row.password_hash).slice(0,16)) || (!row.password_hash && key === String(row.phone||'')));
+    if (!ok) return redirect(ctx.res, '/signup/login');
+    const form = parseForm(await readBody(ctx.req, 16*1024));
+    const newPass = String(form.new_password||'');
+    if (newPass.length < 6) return redirect(ctx.res, '/my?err=pass');
+    const pw = auth.hashPassword(newPass);
+    db.prepare('UPDATE signups SET password_salt=?, password_hash=?, updated_at=? WHERE id=?').run(pw.salt, pw.hash, now(), row.id);
+    const token = Buffer.from(row.ref + ':' + (pw.hash||'').slice(0,16)).toString('base64url');
+    ctx.res.appendHeader('Set-Cookie', 'll_user=' + token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000');
+    redirect(ctx.res, '/my?pw=1');
   });
 
   router.post('/my/id', async (ctx) => {
