@@ -1,0 +1,458 @@
+'use strict';
+
+const { db, now } = require('./db');
+const { sendHtml, redirect, readBody, parseForm } = require('./http');
+const { layout, esc, SITE_NAME, CAMPAIGN } = require('./templates');
+const telegram = require('./telegram');
+const whatsapp = require('./whatsapp');
+const visitors = require('./visitors');
+const hours = require('./hours');
+
+/* ------------------------------------------------------------------ *
+ * Destination queries (locale with English fallback)
+ * ------------------------------------------------------------------ */
+
+function listDestinations(locale, { onlyEligible = true } = {}) {
+  const rows = db
+    .prepare(
+      `SELECT d.id, d.country_code, d.flag, d.eligible,
+              COALESCE(t.name, ten.name)            AS name,
+              COALESCE(NULLIF(t.blurb, ''), '')     AS blurb,
+              COALESCE(NULLIF(t.cities, ''), ten.cities) AS cities,
+              ten.name                              AS name_en
+         FROM destinations d
+    LEFT JOIN destination_translations t   ON t.destination_id = d.id AND t.locale = ?
+    LEFT JOIN destination_translations ten ON ten.destination_id = d.id AND ten.locale = 'en'
+        ${onlyEligible ? 'WHERE d.eligible = 1' : ''}
+     ORDER BY d.sort_order, d.id`
+    )
+    .all(locale);
+  return rows;
+}
+
+function getDestination(code, locale) {
+  return db
+    .prepare(
+      `SELECT d.id, d.country_code, d.flag, d.eligible,
+              COALESCE(t.name, ten.name)            AS name,
+              COALESCE(NULLIF(t.blurb, ''), '')     AS blurb,
+              COALESCE(NULLIF(t.cities, ''), ten.cities) AS cities,
+              ten.name                              AS name_en
+         FROM destinations d
+    LEFT JOIN destination_translations t   ON t.destination_id = d.id AND t.locale = ?
+    LEFT JOIN destination_translations ten ON ten.destination_id = d.id AND ten.locale = 'en'
+        WHERE UPPER(d.country_code) = UPPER(?)`
+    )
+    .get(locale, code);
+}
+
+function countryBlurb(row, locale, t) {
+  return row.blurb && row.blurb.trim()
+    ? row.blurb
+    : t(locale, 'dest.blurb', { country: row.name });
+}
+
+/* ------------------------------------------------------------------ *
+ * Routes
+ * ------------------------------------------------------------------ */
+
+function register(router) {
+  router.get('/', (ctx) => {
+    const { locale, t } = ctx;
+    const destinations = listDestinations(locale);
+
+    const cards = destinations
+      .map(
+        (d) => `
+        <a class="card card-photo card-photo-${esc(d.country_code.toLowerCase())}" href="/destinations/${esc(d.country_code.toLowerCase())}">
+          <div class="card-photo-inner">
+            <div class="flag" aria-hidden="true">${esc(d.flag)}</div>
+            <h3>${esc(d.name)}</h3>
+            <p>${esc(countryBlurb(d, locale, t))}</p>
+          </div>
+        </a>`
+      )
+      .join('');
+
+    const coming = [
+      { flag: '🌍', name: 'Africa', note: 'Coming soon' },
+      { flag: '🌏', name: 'Asia', note: 'More places coming soon' },
+      { flag: '🌍', name: 'Europe', note: 'Coming soon' }
+    ]
+      .map(
+        (r) => `
+        <div class="card card-soft">
+          <div class="flag" aria-hidden="true">${esc(r.flag)}</div>
+          <h3>${esc(r.name)}</h3>
+          <p>${esc(r.note)}</p>
+        </div>`
+      )
+      .join('');
+
+    const steps = [1, 2, 3]
+      .map(
+        (n) => `
+        <div class="card">
+          <span class="step-num">${n}</span>
+          <h3>${esc(t(locale, `home.how${n}_t`))}</h3>
+          <p>${esc(t(locale, `home.how${n}_d`))}</p>
+        </div>`
+      )
+      .join('');
+
+    const inspire = t(locale, 'inspire');
+
+    const body = `
+<section class="hero hero-photo">
+  <div class="hero-overlay">
+    <div class="wrap hero-inner">
+      <p class="eyebrow">${esc(CAMPAIGN)}</p>
+      <h1>${esc(t(locale, 'home.hero_title'))}</h1>
+      <p class="hero-lead">${esc(t(locale, 'home.hero_sub'))}</p>
+      <div class="hero-actions">
+        <a class="btn" href="/destinations">${esc(t(locale, 'home.cta'))}</a>
+        <a class="btn btn-ghost hero-ghost" href="#track-card">${esc(t(locale, 'home.track_title'))}</a>
+      </div>
+      <div class="hero-trust">
+        <span>🌍 ${esc(t(locale, 'dest.open_anywhere'))}</span>
+        <span>✦ ${esc(t(locale, 'footer.nofee'))}</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="track-card">
+  <div class="wrap">
+    <div class="panel track-panel">
+      <div>
+        <p class="eyebrow eyebrow-dark">${esc(t(locale, 'home.track_title'))}</p>
+        <h2>${esc(t(locale, 'home.track_title'))}</h2>
+        <p class="muted">${esc(t(locale, 'home.track_sub'))}</p>
+      </div>
+      <form method="post" action="/claim" class="track-form">
+        <label for="track-code">${esc(t(locale, 'claim.code_label'))}</label>
+        <div class="track-row">
+          <input id="track-code" name="code" type="text" placeholder="${esc(t(locale, 'home.track_placeholder'))}" autocomplete="off" spellcheck="false" required>
+          <button class="btn" type="submit">${esc(t(locale, 'home.track_btn'))}</button>
+        </div>
+        <p class="muted track-note">?? ${esc(t(locale, 'dest.open_anywhere'))}</p>
+      </form>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap">
+    <p class="eyebrow eyebrow-dark">${esc(t(locale, 'home.how_title'))}</p>
+    <h2>${esc(t(locale, 'home.how_title'))}</h2>
+    <div class="grid">${steps}</div>
+  </div>
+</section>
+
+<section class="section section-soft">
+  <div class="wrap">
+    <p class="eyebrow eyebrow-dark">${esc(t(locale, 'home.markets_title'))}</p>
+    <h2>${esc(t(locale, 'home.markets_title'))}</h2>
+    <p class="lead">${esc(t(locale, 'home.markets_sub'))}</p>
+    <div class="grid grid-destinations">${cards}</div>
+
+    <div class="coming-soon">
+      <div class="coming-soon-head">
+        <h3>${esc(t(locale, 'home.coming_title'))}</h3>
+        <p class="muted">${esc(t(locale, 'home.coming_sub'))}</p>
+      </div>
+      <div class="grid grid-compact">${coming}</div>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap">
+    <p class="eyebrow eyebrow-dark">${esc(t(locale, 'inspire.title'))}</p>
+    <h2>${esc(t(locale, 'inspire.title'))}</h2>
+    <p class="lead">${esc(t(locale, 'inspire.sub'))}</p>
+    <div class="grid inspire-grid">
+      <article class="card inspire-card">
+        <div class="flag" aria-hidden="true">🇹🇭</div>
+        <h3>${esc(t(locale, 'inspire.th_title'))}</h3>
+        <p>${esc(t(locale, 'inspire.th_text'))}</p>
+        <p class="source-link"><a href="${esc(t(locale, 'inspire.th_url'))}" target="_blank" rel="noopener">${esc(t(locale, 'inspire.th_source'))}</a></p>
+      </article>
+      <article class="card inspire-card">
+        <div class="flag" aria-hidden="true">🇲🇾</div>
+        <h3>${esc(t(locale, 'inspire.my_title'))}</h3>
+        <p>${esc(t(locale, 'inspire.my_text'))}</p>
+      </article>
+      <article class="card inspire-card">
+        <div class="flag" aria-hidden="true">🇲🇲</div>
+        <h3>${esc(t(locale, 'inspire.mm_title'))}</h3>
+        <p>${esc(t(locale, 'inspire.mm_text'))}</p>
+        <p class="source-link"><a href="${esc(t(locale, 'inspire.mm_url'))}" target="_blank" rel="noopener">${esc(t(locale, 'inspire.mm_source'))}</a></p>
+      </article>
+      <article class="card inspire-card">
+        <div class="flag" aria-hidden="true">🇮🇩</div>
+        <h3>${esc(t(locale, 'inspire.id_title'))}</h3>
+        <p>${esc(t(locale, 'inspire.id_text'))}</p>
+      </article>
+    </div>
+    <div class="notice notice-warm"><strong>${esc(t(locale, 'inspire.note'))}</strong></div>
+  </div>
+</section>`;
+
+    sendHtml(ctx.res, 200, layout({ locale, t, body, langLinks: ctx.langLinks, active: 'home' }));
+  });
+
+  router.get('/destinations', (ctx) => {
+    const { locale, t } = ctx;
+    const destinations = listDestinations(locale);
+
+    const cards = destinations
+      .map(
+        (d) => `
+        <a class="card card-photo card-photo-${esc(d.country_code.toLowerCase())}" href="/destinations/${esc(d.country_code.toLowerCase())}">
+          <div class="card-photo-inner">
+            <div class="flag" aria-hidden="true">${esc(d.flag)}</div>
+            <h3>${esc(d.name)}</h3>
+            <p>${esc(t(locale, 'dest.cities'))}: ${esc(d.cities)}</p>
+          </div>
+        </a>`
+      )
+      .join('');
+
+    const body = `
+<section class="section">
+  <div class="wrap">
+    <p class="eyebrow eyebrow-dark">${esc(SITE_NAME)}</p>
+    <h1>${esc(t(locale, 'dest.title'))}</h1>
+    <p class="lead">${esc(t(locale, 'dest.sub'))}</p>
+    <div class="notice"><strong>${esc(t(locale, 'dest.open_anywhere'))}</strong></div>
+    <div class="grid grid-destinations">${cards}</div>
+    <div class="panel coming-banner">
+      <h3>${esc(t(locale, 'home.coming_title'))}</h3>
+      <p class="muted">${esc(t(locale, 'dest.coming_soon'))}</p>
+    </div>
+  </div>
+</section>`;
+
+    sendHtml(ctx.res, 200, layout({ locale, t, body, langLinks: ctx.langLinks, active: 'destinations' }));
+  });
+
+  router.get('/destinations/:code', (ctx) => {
+    const { locale, t } = ctx;
+    const dest = getDestination(ctx.params.code, locale);
+
+    if (!dest) {
+      const body = `
+<section class="section"><div class="wrap"><div class="panel">
+  <h1>${esc(t(locale, 'claim.invalid_title'))}</h1>
+  <p>${esc(t(locale, 'claim.invalid_sub'))}</p>
+  <a class="btn" href="/destinations">${esc(t(locale, 'common.back'))}</a>
+</div></div></section>`;
+      return sendHtml(ctx.res, 404, layout({ locale, t, body, langLinks: ctx.langLinks }));
+    }
+
+    const body = `
+<section class="section">
+  <div class="wrap">
+    <p class="muted"><a href="/destinations">${esc(t(locale, 'dest.title'))}</a></p>
+    <h1><span aria-hidden="true">${esc(dest.flag)}</span> ${esc(dest.name)}</h1>
+    <div class="panel">
+      <p>${esc(countryBlurb(dest, locale, t))}</p>
+      <p><strong>${esc(t(locale, 'dest.cities'))}:</strong> ${esc(dest.cities)}</p>
+      ${dest.eligible ? '' : `<p class="muted">${esc(t(locale, 'dest.not_eligible'))}</p>`}
+    </div>
+    <div class="notice"><strong>${esc(t(locale, 'footer.nofee'))}</strong></div>
+  </div>
+</section>`;
+
+    sendHtml(ctx.res, 200, layout({ locale, t, body, langLinks: ctx.langLinks, active: 'destinations' }));
+  });
+
+  router.get('/support', (ctx) => {
+    const { locale, t } = ctx;
+    const sent = ctx.query.sent === '1';
+
+    const channels = [];
+
+    const waNumber = process.env.SUPPORT_WHATSAPP;
+    if (waNumber) {
+      channels.push({
+        key: 'whatsapp',
+        label: t(locale, 'support.whatsapp'),
+        value: whatsapp.pretty(waNumber),
+        href: whatsapp.chatLink(
+          waNumber,
+          `${SITE_NAME}: hello, I have a question about my family's card.`
+        ),
+        cls: 'btn-wa'
+      });
+    }
+
+    const lineId = process.env.SUPPORT_LINE;
+    if (lineId) {
+      const href = /^https?:\/\//i.test(lineId)
+        ? lineId
+        : `https://line.me/ti/p/${encodeURIComponent(lineId)}`;
+      channels.push({
+        key: 'line',
+        label: t(locale, 'support.line'),
+        value: lineId,
+        href,
+        cls: 'btn-line'
+      });
+    }
+
+    if (process.env.SUPPORT_TELEGRAM) {
+      const handle = String(process.env.SUPPORT_TELEGRAM).replace(/^@/, '');
+      channels.push({
+        key: 'telegram',
+        label: t(locale, 'support.telegram'),
+        value: `@${handle}`,
+        href: /^https?:\/\//i.test(handle) ? handle : `https://t.me/${handle}`,
+        cls: 'btn-tg'
+      });
+    }
+
+    if (process.env.SUPPORT_EMAIL) {
+      channels.push({
+        key: 'email',
+        label: t(locale, 'support.email'),
+        value: process.env.SUPPORT_EMAIL,
+        href: `mailto:${process.env.SUPPORT_EMAIL}`,
+        cls: 'btn-ghost'
+      });
+    }
+
+    const channelButtons = channels.length
+      ? `<div class="channels">${channels
+          .map(
+            (c) => `<a class="btn ${c.cls}" href="${esc(c.href)}"${
+              c.key === 'email' ? '' : ' target="_blank" rel="noopener"'
+            }>${esc(c.label)}<span class="ch-value">${esc(c.value)}</span></a>`
+          )
+          .join('')}</div>`
+      : `<p class="muted">—</p>`;
+
+    /* Care-hours banner: computed on the server, no client JS needed. */
+    const visitorTz = String(ctx.req.headers['cf-timezone'] || '') || null;
+    const care = hours.status(new Date(), visitorTz);
+
+    const careText = (() => {
+      if (care.state === 'online') {
+        const until = care.closesAt
+          ? ` · ${t(locale, 'hours.closes').replace('{when}', care.closesAt)}`
+          : '';
+        return `${esc(t(locale, 'hours.online'))}${esc(until)}`;
+      }
+      if (care.state === 'away') {
+        const when = (care.next && (care.next.visitorLabel || care.next.officeLabel)) || '';
+        return esc(t(locale, 'hours.next_open').replace('{when}', when));
+      }
+      return esc(t(locale, 'hours.offline'));
+    })();
+
+    const careNote =
+      care.state === 'online'
+        ? t(locale, 'hours.reply_online')
+        : care.state === 'away'
+          ? t(locale, 'hours.reply_away')
+          : t(locale, 'hours.reply_offline');
+
+    const careBanner = `
+    <div class="care care-${esc(care.state)}">
+      <div class="care-state"><span class="dot"></span>${careText}</div>
+      <div class="care-note">${esc(care.note || careNote)}</div>
+    </div>`;
+
+    const body = `
+<section class="section">
+  <div class="wrap">
+    <h1>${esc(t(locale, 'support.title'))}</h1>
+    <p class="lead">${esc(t(locale, 'support.sub'))}</p>
+    ${careBanner}
+
+    ${sent ? `<div class="notice"><strong>${esc(t(locale, 'support.sent'))}</strong></div>` : ''}
+
+    <div class="panel">
+      <h2>${esc(t(locale, 'support.channels'))}</h2>
+      ${channelButtons}
+      <div class="notice"><strong>${esc(t(locale, 'support.nofee_note'))}</strong></div>
+    </div>
+
+    <div class="panel">
+      <h2>${esc(t(locale, 'support.form_title'))}</h2>
+      <p class="muted">${esc(t(locale, 'support.form_intro'))}</p>
+      <form method="post" action="/support">
+        <label for="name">${esc(t(locale, 'claim.name'))}</label>
+        <input id="name" name="name" type="text" maxlength="120" autocomplete="name">
+
+        <label for="phone">${esc(t(locale, 'support.phone'))}</label>
+        <input id="phone" name="phone" type="tel" maxlength="40" autocomplete="tel">
+
+        <label for="email">${esc(t(locale, 'support.email'))}</label>
+        <input id="email" name="email" type="email" maxlength="200" autocomplete="email">
+
+        <label for="subject">${esc(t(locale, 'support.subject'))}</label>
+        <input id="subject" name="subject" type="text" maxlength="160">
+
+        <label for="message">${esc(t(locale, 'support.message'))}</label>
+        <textarea id="message" name="message" required maxlength="4000"></textarea>
+
+        <input type="text" name="website" tabindex="-1" autocomplete="off" class="hp" aria-hidden="true">
+
+        <div class="form-actions">
+          <button class="btn" type="submit">${esc(t(locale, 'support.send'))}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</section>`;
+
+    sendHtml(ctx.res, 200, layout({ locale, t, body, langLinks: ctx.langLinks, active: 'support' }));
+  });
+
+  router.post('/support', async (ctx) => {
+    const form = parseForm(await readBody(ctx.req, 64 * 1024));
+
+    // Honeypot: a real person never fills a hidden "website" field.
+    if (form.website) return redirect(ctx.res, '/support?sent=1');
+
+    const message = String(form.message || '').trim().slice(0, 4000);
+    if (!message) return redirect(ctx.res, '/support?err=1');
+
+    const name = String(form.name || '').trim().slice(0, 120);
+    const email = String(form.email || '').trim().slice(0, 200);
+    const phone = String(form.phone || '').trim().slice(0, 40);
+    const subject = String(form.subject || '').trim().slice(0, 160);
+
+    db.prepare(
+      `INSERT INTO support_messages (name, email, message, locale, channel, handle, direction, status, created_at)
+       VALUES (?, ?, ?, ?, 'web', ?, 'in', 'new', ?)`
+    ).run(
+      name || null,
+      email || null,
+      subject ? `[${subject}] ${message}` : message,
+      ctx.locale,
+      phone || email || null,
+      now()
+    );
+
+    const replyLink = phone
+      ? whatsapp.chatLink(phone, `Hello ${name || ''}`.trim() + ', thank you for your message.')
+      : whatsapp.chatLink();
+
+    await telegram.notify(
+      `<b>New support message</b>\n` +
+        `Name: ${telegram.escapeHtml(name || '—')}\n` +
+        `Phone: ${telegram.escapeHtml(phone || '—')}\n` +
+        `Email: ${telegram.escapeHtml(email || '—')}\n` +
+        `Locale: ${telegram.escapeHtml(ctx.locale)}\n\n` +
+        telegram.escapeHtml(message.slice(0, 1200)) +
+        (replyLink ? `\n\n<a href="${replyLink}">Reply on WhatsApp</a>` : '')
+    );
+
+    redirect(ctx.res, '/support?sent=1');
+  });
+}
+
+module.exports = { register, listDestinations, getDestination, countryBlurb };

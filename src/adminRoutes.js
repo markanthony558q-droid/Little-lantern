@@ -1,0 +1,1656 @@
+﻿'use strict';
+
+const path = require('node:path');
+const fs = require('node:fs');
+const crypto = require('node:crypto');
+
+const {
+  db,
+  GIFT_DIR,
+  now,
+  audit,
+  newRef,
+  newToken,
+  hashToken,
+  encryptToken,
+  decryptToken,
+  addEvent
+} = require('./db');
+
+const auth = require('./auth');
+const { SESSION_COOKIE } = auth;
+const { sendHtml, redirect, readBody, parseForm, parseMultipart, cookie } = require('./http');
+const { adminPage, esc, statusBadge, flash, stylesHref } = require('./templates');
+const { listDestinations } = require('./publicRoutes');
+const { LOCALES } = require('./i18n');
+const telegram = require('./telegram');
+const whatsapp = require('./whatsapp');
+const mailer = require('./mailer');
+const visitors = require('./visitors');
+const hours = require('./hours');
+
+const BASE_URL = (process.env.BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
+const STATUSES = ['reserved', 'claimed', 'card_ready', 'delivered', 'cancelled'];
+const ALLOWED_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.pdf']);
+
+/* ------------------------------------------------------------------ *
+ * Helpers
+ * ------------------------------------------------------------------ */
+
+function constantEqual(a, b) {
+  const ba = Buffer.from(String(a || ''), 'utf8');
+  const bb = Buffer.from(String(b || ''), 'utf8');
+  if (ba.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ba, bb);
+}
+
+function maskPhone(phone) {
+  if (!phone) return 'â€”';
+  const s = String(phone);
+  if (s.length <= 4) return 'â€¢'.repeat(s.length);
+  return `${s.slice(0, 3)}${'â€¢'.repeat(Math.max(0, s.length - 6))}${s.slice(-3)}`;
+}
+
+function claimLink(claim) {
+  // Short code is the one to share: easy to read over the phone and works
+  // in any browser. The long token still works as a legacy fallback.
+  return claim.ref ? `${BASE_URL}/g/${encodeURIComponent(claim.ref)}` : null;
+}
+
+function legacyClaimLink(claim) {
+  const token = claim.token_enc ? decryptToken(claim.token_enc) : null;
+  return token ? `${BASE_URL}/g/${token}` : null;
+}
+
+/* ------------------------------------------------------------------ *
+ * CSV export helpers
+ * ------------------------------------------------------------------ */
+
+function csvCell(value) {
+  const s = value === null || value === undefined ? '' : String(value);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function toCsv(columns, rows) {
+  const head = columns.map((c) => csvCell(c.label)).join(',');
+  const body = rows.map((row) => columns.map((c) => csvCell(typeof c.get === 'function' ? c.get(row) : row[c.key])).join(','));
+  // BOM so Excel opens UTF-8 (Burmese, Thai) correctly.
+  return `\uFEFF${[head, ...body].join('\r\n')}\r\n`;
+}
+
+function sendCsv(res, filename, csv) {
+  res.writeHead(200, {
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': `attachment; filename="${filename}"`,
+    'Cache-Control': 'no-store'
+  });
+  res.end(csv);
+}
+
+/* ------------------------------------------------------------------ *
+ * Support threads
+ * ------------------------------------------------------------------ */
+
+function threadKeyOf(row) {
+  return row.handle ? `h:${row.handle}` : `m:${row.id}`;
+}
+
+function threadRows(key) {
+  if (!key) return [];
+  if (key.startsWith('h:')) {
+    return db
+      .prepare('SELECT * FROM support_messages WHERE handle = ? ORDER BY id')
+      .all(key.slice(2));
+  }
+  if (key.startsWith('m:')) {
+    return db.prepare('SELECT * FROM support_messages WHERE id = ?').all(Number(key.slice(2)));
+  }
+  return [];
+}
+
+function safeFilename(base) {
+  return `${base}-${new Date().toISOString().slice(0, 10)}.csv`;
+}
+
+function loginPage({ error = null, email = '' } = {}) {
+  return `<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin sign in Â· Little Lantern</title>
+  <link rel="stylesheet" href="${stylesHref()}">
+</head>
+<body>
+<div class="wrap login-wrap">
+  <h1>ðŸ® Little Lantern</h1>
+  <div class="panel">
+    <h2>Admin sign in</h2>
+    ${error ? `<div class="notice notice-error">${esc(error)}</div>` : ''}
+    <form method="post" action="/admin/login">
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" required autocomplete="username" value="${esc(email)}">
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" required autocomplete="current-password">
+      <div class="form-actions">
+        <button class="btn" type="submit">Sign in</button>
+      </div>
+    </form>
+    <p class="hint">Access is rate-limited. Every action is written to the audit log.</p>
+  </div>
+</div>
+</body>
+</html>`;
+}
+
+/* ------------------------------------------------------------------ *
+ * Guard helpers
+ * ------------------------------------------------------------------ */
+
+function sessionOf(ctx) {
+  return auth.getSession(db, ctx.cookies[SESSION_COOKIE]);
+}
+
+function requireStaff(ctx) {
+  const session = sessionOf(ctx);
+  if (!session) {
+    redirect(ctx.res, '/admin/login');
+    return null;
+  }
+  return session;
+}
+
+function csrfValid(session, form) {
+  return Boolean(session && form && constantEqual(session.csrf, form._csrf));
+}
+
+function canSeePii(session) {
+  return session.role === 'admin' || session.role === 'superadmin';
+}
+
+/* ------------------------------------------------------------------ *
+ * Routes
+ * ------------------------------------------------------------------ */
+
+function register(router) {
+  /* ------------------------------ auth ------------------------------ */
+
+  router.get('/admin/login', (ctx) => {
+    if (sessionOf(ctx)) return redirect(ctx.res, '/admin');
+    sendHtml(ctx.res, 200, loginPage());
+  });
+
+  router.post('/admin/login', async (ctx) => {
+    const form = parseForm(await readBody(ctx.req, 32 * 1024));
+    const email = String(form.email || '').trim().toLowerCase();
+    const password = String(form.password || '');
+    const key = `${ctx.ip}|${email}`;
+
+    const since = Date.now() - 15 * 60 * 1000;
+    const attempts = db
+      .prepare('SELECT COUNT(*) AS c FROM login_attempts WHERE key = ? AND ts > ?')
+      .get(key, since).c;
+
+    if (attempts >= 6) {
+      audit({ action: 'login.rate_limited', detail: email, ip: ctx.ip });
+      return sendHtml(ctx.res, 429, loginPage({ error: 'Too many attempts. Please wait 15 minutes.', email }));
+    }
+
+    const staff = db.prepare('SELECT * FROM staff WHERE email = ?').get(email);
+    const ok = staff && auth.verifyPassword(password, staff.salt, staff.password_hash);
+
+    if (!ok) {
+      db.prepare('INSERT INTO login_attempts (key, ts) VALUES (?, ?)').run(key, Date.now());
+      audit({ action: 'login.failed', detail: email, ip: ctx.ip });
+      return sendHtml(ctx.res, 401, loginPage({ error: 'Email or password is incorrect.', email }));
+    }
+
+    const session = auth.createSession(db, staff.id, ctx.ip, ctx.req.headers['user-agent']);
+    db.prepare('DELETE FROM login_attempts WHERE key = ?').run(key);
+    db.prepare('UPDATE staff SET last_login = ? WHERE id = ?').run(now(), staff.id);
+
+    audit({ staffId: staff.id, action: 'login.success', entity: 'staff', entityId: staff.id, ip: ctx.ip });
+
+    redirect(ctx.res, '/admin', {
+      'Set-Cookie': cookie(SESSION_COOKIE, session.id, { maxAge: Math.floor(auth.SESSION_TTL_MS / 1000) })
+    });
+  });
+
+  router.post('/admin/logout', async (ctx) => {
+    const session = sessionOf(ctx);
+    const form = parseForm(await readBody(ctx.req, 16 * 1024));
+    if (session) {
+      if (csrfValid(session, form)) {
+        auth.destroySession(db, session.id);
+        audit({ staffId: session.staff_id, action: 'logout', ip: ctx.ip });
+      }
+    }
+    redirect(ctx.res, '/admin/login', { 'Set-Cookie': cookie(SESSION_COOKIE, '', { maxAge: 0 }) });
+  });
+
+  /* ---------------------------- dashboard --------------------------- */
+
+  router.get('/admin', (ctx) => {
+    const session = requireStaff(ctx);
+    if (!session) return;
+
+    const counts = db.prepare('SELECT status, COUNT(*) AS c FROM claims GROUP BY status').all();
+    const byStatus = Object.fromEntries(counts.map((r) => [r.status, r.c]));
+    const total = counts.reduce((sum, r) => sum + r.c, 0);
+    const messages = db.prepare('SELECT COUNT(*) AS c FROM support_messages').get().c;
+
+    const recent = db
+      .prepare(
+        `SELECT c.id, c.ref, c.family_name, c.phone, c.city, c.status, c.created_at, d.flag
+           FROM claims c LEFT JOIN destinations d ON d.id = c.destination_id
+          ORDER BY c.id DESC LIMIT 8`
+      )
+      .all();
+
+    const rows = recent
+      .map(
+        (c) => `<tr>
+          <td class="mono"><a href="/admin/claims/${c.id}">${esc(c.ref)}</a></td>
+          <td>${esc(c.family_name || 'â€”')}</td>
+          <td class="nowrap">${esc(canSeePii(session) ? c.phone || 'â€”' : maskPhone(c.phone))}</td>
+          <td>${esc(c.city || 'â€”')}</td>
+          <td>${statusBadge('en', ctx.t, c.status)}</td>
+        </tr>`
+      )
+      .join('');
+
+    const body = `
+${flash(ctx.query)}
+<h1>Dashboard</h1>
+<div class="stat">
+  <div class="box"><span class="n">${total}</span><span class="l">Claims total</span></div>
+  <div class="box"><span class="n">${byStatus.claimed || 0}</span><span class="l">Details confirmed</span></div>
+  <div class="box"><span class="n">${byStatus.card_ready || 0}</span><span class="l">Card ready</span></div>
+  <div class="box"><span class="n">${byStatus.delivered || 0}</span><span class="l">Delivered</span></div>
+  <div class="box"><span class="n">${messages}</span><span class="l">Support messages</span></div>
+</div>
+
+<div class="panel">
+  <h2>Recent claims</h2>
+  <div class="table-scroll">
+    <table>
+      <tr><th>Ref</th><th>Family</th><th>Phone</th><th>City</th><th>Status</th></tr>
+      ${rows || '<tr><td colspan="5" class="muted">No claims yet.</td></tr>'}
+    </table>
+  </div>
+  <p><a class="btn" href="/admin/claims/new">Create a claim</a></p>
+</div>`;
+
+    sendHtml(ctx.res, 200, adminPage({ title: 'Dashboard', staff: session, csrf: session.csrf, body }));
+  });
+
+  /* ----------------------------- claims ----------------------------- */
+
+  router.get('/admin/claims', (ctx) => {
+    const session = requireStaff(ctx);
+    if (!session) return;
+
+    const filter = STATUSES.includes(ctx.query.status) ? ctx.query.status : null;
+    const rows = db
+      .prepare(
+        `SELECT c.id, c.ref, c.family_name, c.phone, c.city, c.status, c.created_at, c.claimed_at,
+                d.flag, d.country_code
+           FROM claims c LEFT JOIN destinations d ON d.id = c.destination_id
+          ${filter ? 'WHERE c.status = ?' : ''}
+          ORDER BY c.id DESC LIMIT 200`
+      )
+      .all(...(filter ? [filter] : []));
+
+    const filterLinks = ['all', ...STATUSES]
+      .map((s) => {
+        const active = (s === 'all' && !filter) || s === filter;
+        const href = s === 'all' ? '/admin/claims' : `/admin/claims?status=${s}`;
+        return `<a class="btn btn-sm ${active ? '' : 'btn-ghost'}" href="${href}">${esc(s)}</a>`;
+      })
+      .join(' ');
+
+    const table = rows
+      .map(
+        (c) => `<tr>
+          <td class="mono"><a href="/admin/claims/${c.id}">${esc(c.ref)}</a></td>
+          <td>${esc(c.flag || '')} ${esc(c.country_code || '')}</td>
+          <td>${esc(c.family_name || 'â€”')}</td>
+          <td class="nowrap">${esc(canSeePii(session) ? c.phone || 'â€”' : maskPhone(c.phone))}</td>
+          <td>${esc(c.city || 'â€”')}</td>
+          <td>${statusBadge('en', ctx.t, c.status)}</td>
+          <td class="nowrap muted">${esc((c.claimed_at || c.created_at).slice(0, 16).replace('T', ' '))}</td>
+        </tr>`
+      )
+      .join('');
+
+    const body = `
+${flash(ctx.query)}
+<h1>Claims</h1>
+<p><a class="btn" href="/admin/claims/new">+ Generate new share link</a></p>
+<p>${filterLinks}</p>
+<div class="panel">
+  <div class="table-scroll">
+    <table>
+      <tr><th>Ref</th><th></th><th>Family</th><th>Phone</th><th>City</th><th>Status</th><th>Created</th></tr>
+      ${table || '<tr><td colspan="7" class="muted">Nothing here yet.</td></tr>'}
+    </table>
+  </div>
+  <p><a class="btn" href="/admin/claims/new">Create a claim</a></p>
+</div>`;
+
+    sendHtml(ctx.res, 200, adminPage({ title: 'Claims', staff: session, csrf: session.csrf, body }));
+  });
+
+  router.get('/admin/claims/new', (ctx) => {
+    const session = requireStaff(ctx);
+    if (!session) return;
+
+    const options = listDestinations('en', { onlyEligible: false })
+      .map((d) => `<option value="${d.id}">${esc(d.flag)} ${esc(d.name)} (${esc(d.country_code)})</option>`)
+      .join('');
+
+    const localeOptions = LOCALES.map(
+      (l) => `<option value="${esc(l.code)}">${esc(l.label)} (${esc(l.code)})</option>`
+    ).join('');
+
+    const body = `
+<h1>Create a claim</h1>
+<div class="panel">
+  <p class="muted">A single-use private link is generated. Send it to one family only.</p>
+  <form method="post" action="/admin/claims">
+    <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
+
+    <label for="destination_id">Destination</label>
+    <select id="destination_id" name="destination_id" required>${options}</select>
+
+    <label for="locale">Language of the card page</label>
+    <select id="locale" name="locale">${localeOptions}</select>
+
+    <label for="family_name">Family name (optional â€” the family can fill this in)</label>
+    <input id="family_name" name="family_name" type="text" maxlength="120">
+
+    <label for="city">City (optional)</label>
+    <input id="city" name="city" type="text" maxlength="120">
+
+    <label for="note">Internal note (optional)</label>
+    <input id="note" name="note" type="text" maxlength="200">
+
+    <div class="form-actions">
+      <button class="btn" type="submit">Create claim link</button>
+    </div>
+  </form>
+</div>`;
+    sendHtml(ctx.res, 200, adminPage({ title: 'New claim', staff: session, csrf: session.csrf, body }));
+  });
+
+  router.post('/admin/claims', async (ctx) => {
+    const session = requireStaff(ctx);
+    if (!session) return;
+
+    const form = parseForm(await readBody(ctx.req, 64 * 1024));
+    if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/claims?err=CSRF+check+failed');
+
+    const destinationId = Number(form.destination_id) || null;
+    const familyName = String(form.family_name || '').trim().slice(0, 120) || null;
+    const city = String(form.city || '').trim().slice(0, 120) || null;
+    const locale = LOCALES.some((l) => l.code === form.locale) ? form.locale : 'en';
+
+    const ref = newRef();
+    const token = newToken();
+    const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
+
+    const result = db
+      .prepare(
+        `INSERT INTO claims (ref, token_hash, token_enc, destination_id, family_name, city, locale,
+                             status, optout_token, created_at, expires_at, updated_at, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'reserved', ?, ?, ?, ?, ?)`
+      )
+      .run(
+        ref,
+        hashToken(token),
+        encryptToken(token),
+        destinationId,
+        familyName,
+        city,
+        locale,
+        mailer.optoutToken(),
+        now(),
+        expiresAt,
+        now(),
+        session.staff_id
+      );
+
+    const claimId = Number(result.lastInsertRowid);
+    addEvent(claimId, 'reserved', null);
+    audit({
+      staffId: session.staff_id,
+      action: 'claim.create',
+      entity: 'claim',
+      entityId: ref,
+      ip: ctx.ip
+    });
+
+    redirect(ctx.res, `/admin/claims/${claimId}?ok=${encodeURIComponent('Claim created. Copy the private link below.')}`);
+  });
+
+  router.get('/admin/claims/:id', (ctx) => {
+    const session = requireStaff(ctx);
+    if (!session) return;
+
+    const claim = db
+      .prepare(
+        `SELECT c.*, d.flag, d.country_code,
+                (SELECT name FROM destination_translations WHERE destination_id = d.id AND locale = 'en') AS dest_name
+           FROM claims c LEFT JOIN destinations d ON d.id = c.destination_id
+          WHERE c.id = ?`
+      )
+      .get(Number(ctx.params.id));
+
+    if (!claim) return redirect(ctx.res, '/admin/claims?err=Claim+not+found');
+
+    const link = claimLink(claim);
+    const legacy = legacyClaimLink(claim);
+
+    const timeline = db
+      .prepare('SELECT status, note, created_at FROM claim_events WHERE claim_id = ? ORDER BY id')
+      .all(claim.id)
+      .map(
+        (e) =>
+          `<li><strong>${esc(e.status)}</strong> <span class="muted">Â· ${esc(
+            e.created_at.slice(0, 16).replace('T', ' ')
+          )}</span>${e.note ? `<br><span class="muted">${esc(e.note)}</span>` : ''}</li>`
+      )
+      .join('');
+
+    const statusOptions = STATUSES.map(
+      (s) => `<option value="${s}"${claim.status === s ? ' selected' : ''}>${esc(s)}</option>`
+    ).join('');
+
+    const body = `
+${flash(ctx.query)}
+<h1>${esc(claim.ref)} ${statusBadge('en', ctx.t, claim.status)}</h1>
+
+<div class="panel">
+  <h2>Private claim link</h2>
+  ${link
+    ? `<div class="copybox">${esc(link)}</div>
+  <p class="hint">Share this short link with one family. It works in any browser, in any country. Anyone with the link can open that family's page, so send it privately.</p>
+  <p><a class="btn btn-sm btn-ghost" href="${esc(link)}" target="_blank" rel="noopener">Open claim page</a></p>
+  ${legacy ? `<details class="legacy-details muted"><summary>Legacy long link (still works)</summary><div class="copybox">${esc(legacy)}</div></details>` : ''}`
+    : '<p class="muted">Link unavailable.</p>'}
+</div>
+
+<div class="panel">
+  <h2>Family details</h2>
+  <table>
+    <tr><th>Name</th><td>${esc(claim.family_name || 'â€”')}</td></tr>
+    <tr><th>Phone</th><td>${esc(canSeePii(session) ? claim.phone || 'â€”' : maskPhone(claim.phone))}</td></tr>
+    <tr><th>Email</th><td>${esc(
+      canSeePii(session)
+        ? claim.email || 'â€”'
+        : claim.email
+          ? claim.email.replace(/^(.)(.*)@/, (m, a, b) => `${a}${'â€¢'.repeat(Math.min(6, b.length))}@`)
+          : 'â€”'
+    )}${
+      claim.email_optout
+        ? ' <span class="badge">no bulk email</span>'
+        : ''
+    }</td></tr>
+    <tr><th>City</th><td>${esc(claim.city || 'â€”')}</td></tr>
+    <tr><th>Destination</th><td>${esc(claim.flag || '')} ${esc(claim.dest_name || 'â€”')} (${esc(claim.country_code || 'â€”')})</td></tr>
+    <tr><th>Language</th><td>${esc(claim.locale)}</td></tr>
+    <tr><th>Gift preference</th><td>${esc(claim.gift_preference || '?')}</td></tr>
+    <tr><th>Created</th><td>${esc(claim.created_at.slice(0, 16).replace('T', ' '))}</td></tr>
+    <tr><th>Link expires</th><td>${esc((claim.expires_at || 'â€”').slice(0, 16).replace('T', ' '))}</td></tr>
+  </table>
+</div>
+
+<div class="panel">
+  <h2>Update status</h2>
+  <form method="post" action="/admin/claims/${claim.id}">
+    <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
+    <label for="status">Status</label>
+    <select id="status" name="status">${statusOptions}</select>
+    <label for="note">Note (visible on the family's page)</label>
+    <input id="note" name="note" type="text" maxlength="200">
+    <div class="form-actions"><button class="btn" type="submit">Save status</button></div>
+  </form>
+</div>
+
+<div class="panel">
+  <h2>Package tracking (admin)</h2>
+  <p class="muted">Set this when a parcel is sent. The family sees this on their private page. Use a real carrier tracking link.</p>
+  <form method="post" action="/admin/claims/${claim.id}/tracking">
+    <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
+    <label for="tracking_status">Delivery status</label>
+    <select id="tracking_status" name="tracking_status">
+      ${['','Reserved','Packed','Shipped','In transit','Out for delivery','Delivered','On hold'].map(v => '<option value="'+esc(v)+'"'+(String(claim.tracking_status||'')===v?' selected':'')+'>'+(v||'? not set ?')+'</option>').join('')}
+    </select>
+    <label for="tracking_carrier">Carrier name</label>
+    <input id="tracking_carrier" name="tracking_carrier" type="text" maxlength="80" value="${esc(claim.tracking_carrier || '')}" placeholder="DHL / Royal Mail / UPS">
+    <label for="tracking_number">Tracking number</label>
+    <input id="tracking_number" name="tracking_number" type="text" maxlength="120" value="${esc(claim.tracking_number || '')}">
+    <label for="tracking_url">Tracking link (official carrier URL)</label>
+    <input id="tracking_url" name="tracking_url" type="url" maxlength="500" value="${esc(claim.tracking_url || '')}" placeholder="https://...">
+    <label for="tracking_note">Note for the family (optional)</label>
+    <input id="tracking_note" name="tracking_note" type="text" maxlength="200" value="${esc(claim.tracking_note || '')}">
+    <div class="form-actions"><button class="btn" type="submit">Save tracking</button></div>
+  </form>
+</div>
+
+<div class="panel">
+  <h2>Gift / card</h2>
+  ${claim.gift_path
+    ? `<p>Current file: <span class="mono">${esc(path.basename(claim.gift_path))}</span></p>
+       ${claim.gift_note ? `<p class="muted">${esc(claim.gift_note)}</p>` : ''}`
+    : '<p class="muted">Nothing uploaded yet.</p>'}
+  <form method="post" action="/admin/claims/${claim.id}/gift" enctype="multipart/form-data">
+    <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
+    <label for="file">Image or PDF (max 8 MB)</label>
+    <input id="file" name="file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" required>
+    <label for="gift_note">Message for the family (optional)</label>
+    <input id="gift_note" name="gift_note" type="text" maxlength="200">
+    <div class="form-actions"><button class="btn" type="submit">Upload and publish</button></div>
+  </form>
+</div>
+
+<div class="panel">
+  <h2>History</h2>
+  <ul>${timeline || '<li class="muted">No events.</li>'}</ul>
+</div>`;
+
+    sendHtml(ctx.res, 200, adminPage({ title: claim.ref, staff: session, csrf: session.csrf, body }));
+  });
+
+  router.post('/admin/claims/:id', async (ctx) => {
+    const session = requireStaff(ctx);
+    if (!session) return;
+
+    const form = parseForm(await readBody(ctx.req, 32 * 1024));
+    if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/claims?err=CSRF+check+failed');
+
+    const id = Number(ctx.params.id);
+    const status = STATUSES.includes(form.status) ? form.status : null;
+    if (!status) return redirect(ctx.res, `/admin/claims/${id}?err=Unknown+status`);
+
+    const note = String(form.note || '').trim().slice(0, 200) || null;
+
+    db.prepare('UPDATE claims SET status = ?, updated_at = ? WHERE id = ?').run(status, now(), id);
+    addEvent(id, status, note);
+    audit({ staffId: session.staff_id, action: 'claim.status', entity: 'claim', entityId: id, detail: status, ip: ctx.ip });
+
+    redirect(ctx.res, `/admin/claims/${id}?ok=Status+updated`);
+  });
+
+  router.post('/admin/claims/:id/tracking', async (ctx) => {
+    const session = requireStaff(ctx);
+    if (!session) return;
+
+    const form = parseForm(await readBody(ctx.req, 32 * 1024));
+    if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/claims?err=CSRF+check+failed');
+
+    const id = Number(ctx.params.id);
+    const trackingStatus = String(form.tracking_status || '').trim().slice(0, 40) || null;
+    const trackingCarrier = String(form.tracking_carrier || '').trim().slice(0, 80) || null;
+    const trackingNumber = String(form.tracking_number || '').trim().slice(0, 120) || null;
+    let trackingUrl = String(form.tracking_url || '').trim().slice(0, 500) || null;
+    if (trackingUrl && !/^https?:\/\//i.test(trackingUrl)) trackingUrl = null;
+    const trackingNote = String(form.tracking_note || '').trim().slice(0, 200) || null;
+
+    db.prepare(
+      `UPDATE claims
+          SET tracking_status = ?, tracking_carrier = ?, tracking_number = ?, tracking_url = ?, tracking_note = ?, updated_at = ?
+        WHERE id = ?`
+    ).run(trackingStatus, trackingCarrier, trackingNumber, trackingUrl, trackingNote, now(), id);
+
+    audit({ staffId: session.staff_id, action: 'claim.tracking', entity: 'claim', entityId: id, detail: trackingStatus || trackingNumber || 'updated', ip: ctx.ip });
+    redirect(ctx.res, `/admin/claims/${id}?ok=Tracking+updated`);
+  });
+
+  router.post('/admin/claims/:id/gift', async (ctx) => {
+    const session = requireStaff(ctx);
+    if (!session) return;
+
+    const id = Number(ctx.params.id);
+    const claim = db.prepare('SELECT * FROM claims WHERE id = ?').get(id);
+    if (!claim) return redirect(ctx.res, '/admin/claims?err=Claim+not+found');
+
+    const contentType = ctx.req.headers['content-type'] || '';
+    const boundaryMatch = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(contentType);
+    if (!boundaryMatch) return redirect(ctx.res, `/admin/claims/${id}?err=Not+a+multipart+upload`);
+
+    const buffer = await readBody(ctx.req, 8 * 1024 * 1024);
+    const { fields, files } = parseMultipart(buffer, boundaryMatch[1] || boundaryMatch[2]);
+
+    if (!csrfValid(session, fields)) return redirect(ctx.res, `/admin/claims/${id}?err=CSRF+check+failed`);
+
+    const file = files.find((f) => f.field === 'file');
+    if (!file || !file.data || file.data.length === 0) {
+      return redirect(ctx.res, `/admin/claims/${id}?err=No+file+received`);
+    }
+
+    const ext = path.extname(file.filename || '').toLowerCase();
+    if (!ALLOWED_EXT.has(ext)) {
+      return redirect(ctx.res, `/admin/claims/${id}?err=Unsupported+file+type`);
+    }
+
+    const safeName = `${claim.ref.replace(/[^A-Za-z0-9-]/g, '')}-${Date.now()}${ext}`;
+    fs.writeFileSync(path.join(GIFT_DIR, safeName), file.data);
+
+    const note = String(fields.gift_note || '').trim().slice(0, 200) || null;
+
+    db.prepare(
+      `UPDATE claims SET gift_path = ?, gift_note = ?, status = 'card_ready', updated_at = ? WHERE id = ?`
+    ).run(safeName, note, now(), id);
+
+    addEvent(id, 'card_ready', null);
+    audit({ staffId: session.staff_id, action: 'claim.gift', entity: 'claim', entityId: id, detail: safeName, ip: ctx.ip });
+
+    await telegram.notify(
+      `<b>Card published</b> Â· ${telegram.escapeHtml(claim.ref)}\n` +
+        `Family: ${telegram.escapeHtml(claim.family_name || 'â€”')}\n` +
+        `File: ${telegram.escapeHtml(safeName)}`
+    );
+
+    redirect(ctx.res, `/admin/claims/${id}?ok=Card+published`);
+  });
+
+  /* -------------------------- destinations -------------------------- */
+
+  router.get('/admin/destinations', (ctx) => {
+    const session = requireStaff(ctx);
+    if (!session) return;
+
+    const rows = db
+      .prepare(
+        `SELECT d.id, d.country_code, d.flag, d.eligible,
+                (SELECT name FROM destination_translations WHERE destination_id = d.id AND locale = 'en') AS name
+           FROM destinations d ORDER BY d.sort_order, d.id`
+      )
+      .all();
+
+    const table = rows
+      .map(
+        (d) => `<tr>
+          <td>${esc(d.flag)} ${esc(d.country_code)}</td>
+          <td>${esc(d.name || 'â€”')}</td>
+          <td>${d.eligible ? '<span class="badge badge-ok">live</span>' : '<span class="badge">hidden</span>'}</td>
+          <td class="nowrap">
+            <a class="btn btn-sm btn-ghost" href="/admin/destinations/${d.id}">Edit</a>
+            <form class="inline-form" method="post" action="/admin/destinations/${d.id}/toggle">
+              <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
+              <button class="btn btn-sm" type="submit">${d.eligible ? 'Hide' : 'Publish'}</button>
+            </form>
+          </td>
+        </tr>`
+      )
+      .join('');
+
+    const body = `
+${flash(ctx.query)}
+<h1>Destinations</h1>
+<p class="muted">Only "live" countries appear on the public site.</p>
+<div class="panel">
+  <div class="table-scroll">
+    <table>
+      <tr><th>Code</th><th>Name (EN)</th><th>Visible</th><th>Actions</th></tr>
+      ${table}
+    </table>
+  </div>
+</div>`;
+    sendHtml(ctx.res, 200, adminPage({ title: 'Destinations', staff: session, csrf: session.csrf, body }));
+  });
+
+  router.post('/admin/destinations/:id/toggle', async (ctx) => {
+    const session = requireStaff(ctx);
+    if (!session) return;
+    const form = parseForm(await readBody(ctx.req, 16 * 1024));
+    if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/destinations?err=CSRF+check+failed');
+
+    const id = Number(ctx.params.id);
+    db.prepare('UPDATE destinations SET eligible = 1 - eligible WHERE id = ?').run(id);
+    audit({ staffId: session.staff_id, action: 'destination.toggle', entity: 'destination', entityId: id, ip: ctx.ip });
+    redirect(ctx.res, '/admin/destinations?ok=Destination+updated');
+  });
+
+  router.get('/admin/destinations/:id', (ctx) => {
+    const session = requireStaff(ctx);
+    if (!session) return;
+
+    const id = Number(ctx.params.id);
+    const dest = db.prepare('SELECT * FROM destinations WHERE id = ?').get(id);
+    if (!dest) return redirect(ctx.res, '/admin/destinations?err=Not+found');
+
+    const translations = db
+      .prepare('SELECT locale, name, blurb, cities FROM destination_translations WHERE destination_id = ?')
+      .all(id);
+    const byLocale = Object.fromEntries(translations.map((r) => [r.locale, r]));
+
+    const groups = LOCALES.map((l) => {
+      const row = byLocale[l.code] || { name: '', blurb: '', cities: '' };
+      return `
+      <div class="panel">
+        <h3>${esc(l.label)} <span class="muted mono">${esc(l.code)}</span></h3>
+        <label>Name</label>
+        <input name="name_${esc(l.code)}" type="text" maxlength="120" value="${esc(row.name)}">
+        <label>Blurb</label>
+        <textarea name="blurb_${esc(l.code)}" maxlength="600">${esc(row.blurb)}</textarea>
+        <label>Cities</label>
+        <input name="cities_${esc(l.code)}" type="text" maxlength="200" value="${esc(row.cities)}">
+      </div>`;
+    }).join('');
+
+    const body = `
+<h1>${esc(dest.flag)} ${esc(dest.country_code)}</h1>
+<form method="post" action="/admin/destinations/${dest.id}">
+  <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
+  ${groups}
+  <div class="form-actions"><button class="btn" type="submit">Save translations</button></div>
+</form>`;
+
+    sendHtml(ctx.res, 200, adminPage({ title: `Destination ${dest.country_code}`, staff: session, csrf: session.csrf, body }));
+  });
+
+  router.post('/admin/destinations/:id', async (ctx) => {
+    const session = requireStaff(ctx);
+    if (!session) return;
+
+    const id = Number(ctx.params.id);
+    const form = parseForm(await readBody(ctx.req, 256 * 1024));
+    if (!csrfValid(session, form)) return redirect(ctx.res, `/admin/destinations/${id}?err=CSRF+check+failed`);
+
+    const upsert = db.prepare(
+      `INSERT INTO destination_translations (destination_id, locale, name, blurb, cities)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(destination_id, locale)
+       DO UPDATE SET name = excluded.name, blurb = excluded.blurb, cities = excluded.cities`
+    );
+
+    for (const l of LOCALES) {
+      const name = String(form[`name_${l.code}`] || '').trim().slice(0, 120);
+      const blurb = String(form[`blurb_${l.code}`] || '').trim().slice(0, 600);
+      const cities = String(form[`cities_${l.code}`] || '').trim().slice(0, 200);
+      if (!name) continue;
+      upsert.run(id, l.code, name, blurb, cities);
+    }
+
+    audit({ staffId: session.staff_id, action: 'destination.update', entity: 'destination', entityId: id, ip: ctx.ip });
+    redirect(ctx.res, `/admin/destinations/${id}?ok=Translations+saved`);
+  });
+
+  /* ---------------------------- messages ---------------------------- */
+
+  const CHANNEL_LABEL = {
+    web: 'Web form',
+    whatsapp: 'WhatsApp',
+    telegram: 'Telegram',
+    line: 'LINE',
+    email: 'Email'
+  };
+
+  const channelBadge = (channel) =>
+    `<span class="badge badge-ch">${esc(CHANNEL_LABEL[channel] || channel || 'Web form')}</span>`;
+
+  router.get('/admin/messages', (ctx) => {
+    const session = requireStaff(ctx);
+    if (!session) return;
+
+    const all = db
+      .prepare('SELECT * FROM support_messages ORDER BY id DESC LIMIT 500')
+      .all();
+
+    const threads = new Map();
+    for (const m of all) {
+      const key = threadKeyOf(m);
+      if (!threads.has(key)) {
+        threads.set(key, { key, latest: m, first: m, count: 0, unread: 0 });
+      }
+      const t = threads.get(key);
+      t.count += 1;
+      t.first = m; // loop is newest-first, so this ends up the oldest
+      if (m.direction === 'in' && m.status === 'new') t.unread += 1;
+    }
+
+    const list = [...threads.values()].slice(0, 60);
+
+    const rows = list
+      .map((t) => {
+        const m = t.latest;
+        const who = m.name || (m.handle ? whatsapp.pretty(m.handle) : 'Unknown');
+        return `<tr>
+          <td class="nowrap muted">${esc(m.created_at.slice(0, 16).replace('T', ' '))}</td>
+          <td>${t.unread ? `<span class="badge badge-warn">${t.unread} new</span> ` : ''}
+              <a href="/admin/messages/${encodeURIComponent(t.key)}">${esc(who)}</a>
+              <br><span class="mono muted">${esc(
+                canSeePii(session) ? m.handle || 'â€”' : whatsapp.mask(m.handle)
+              )}</span></td>
+          <td>${channelBadge(m.channel)}</td>
+          <td>${esc(m.locale || 'â€”')}</td>
+          <td class="snippet">${esc(String(m.message || '').slice(0, 90))}</td>
+          <td class="muted nowrap">${t.count}</td>
+        </tr>`;
+      })
+      .join('');
+
+    const body = `
+${flash(ctx.query)}
+<h1>Support conversations</h1>
+<p class="muted">Each row is one person across every channel. Open a thread to read it and reply.</p>
+<div class="panel">
+  <div class="table-scroll">
+    <table>
+      <tr><th>When</th><th>Person</th><th>Channel</th><th>Lang</th><th>Last message</th><th>Msgs</th></tr>
+      ${rows || '<tr><td colspan="6" class="muted">No messages yet.</td></tr>'}
+    </table>
+  </div>
+  <p class="hint">Replies go out on WhatsApp (one tap, or automatically if the Cloud API is connected), LINE or email.
+  Everything is logged here either way.</p>
+</div>`;
+    sendHtml(ctx.res, 200, adminPage({ title: 'Messages', staff: session, csrf: session.csrf, body }));
+  });
+
+  router.get('/admin/messages/:key', (ctx) => {
+    const session = requireStaff(ctx);
+    if (!session) return;
+
+    const key = String(ctx.params.key || '');
+    const thread = threadRows(key);
+    if (!thread.length) return redirect(ctx.res, '/admin/messages?err=Conversation+not+found');
+
+    // Opening the thread clears the "new" flag on inbound messages.
+    db.prepare(`UPDATE support_messages SET status = 'read' WHERE status = 'new' AND id IN (${thread
+      .map(() => '?')
+      .join(',')})`).run(...thread.map((m) => m.id));
+
+    const first = thread[0];
+    const last = thread[thread.length - 1];
+    const channel = first.channel || 'web';
+    const handle = first.handle || null;
+    const phone = handle && /^[+\d][\d\s()-]{5,}$/.test(handle) ? handle : null;
+
+    const bubbles = thread
+      .map(
+        (m) => `<div class="bubble ${m.direction === 'out' ? 'out' : 'in'}">
+          ${esc(m.message)}
+          <div class="bubble-meta">${esc(
+            m.created_at.slice(0, 16).replace('T', ' ')
+          )}${m.direction === 'out' ? ` Â· ${esc(CHANNEL_LABEL[m.channel] || m.channel)}` : ''}</div>
+        </div>`
+      )
+      .join('');
+
+    const lastOut = [...thread].reverse().find((m) => m.direction === 'out');
+    const manualLink =
+      channel === 'whatsapp' && phone && lastOut
+        ? whatsapp.chatLink(phone, lastOut.message)
+        : null;
+
+    const cloud = whatsapp.isCloudReady();
+
+    const body = `
+${flash(ctx.query)}
+<h1>${esc(first.name || (phone ? whatsapp.pretty(phone) : 'Conversation'))}</h1>
+<p class="muted">
+  ${channelBadge(channel)}
+  ${handle ? `<span class="mono">${esc(canSeePii(session) ? handle : whatsapp.mask(handle))}</span>` : ''}
+  Â· ${thread.length} message${thread.length === 1 ? '' : 's'}
+</p>
+
+<div class="panel">
+  <div class="thread">${bubbles}</div>
+</div>
+
+${
+  ctx.query.manual === '1' && manualLink
+    ? `<div class="notice"><strong>Reply saved.</strong> WhatsApp has no free inbound API without a Meta app,
+        so open the chat and send it â€” the text is already typed in.
+        <div style="margin-top:10px"><a class="btn btn-wa" href="${esc(manualLink)}" target="_blank" rel="noopener">Open WhatsApp with this reply</a></div>
+      </div>`
+    : ''
+}
+
+<div class="panel">
+  <h2>Reply</h2>
+  ${cloud ? '' : `<p class="hint">Cloud API not connected â€” the reply is recorded here and you send it with one tap.</p>`}
+  <form method="post" action="/admin/messages/${encodeURIComponent(key)}/reply">
+    <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
+    <label for="reply">Message</label>
+    <textarea id="reply" name="reply" required maxlength="4000"></textarea>
+    <div class="form-actions"><button class="btn" type="submit">Save &amp; send</button></div>
+  </form>
+</div>
+
+<p><a class="btn btn-sm btn-ghost" href="/admin/messages">Back to all conversations</a></p>`;
+
+    sendHtml(ctx.res, 200, adminPage({ title: 'Conversation', staff: session, csrf: session.csrf, body }));
+  });
+
+  router.post('/admin/messages/:key/reply', async (ctx) => {
+    const session = requireStaff(ctx);
+    if (!session) return;
+
+    const key = String(ctx.params.key || '');
+    const thread = threadRows(key);
+    if (!thread.length) return redirect(ctx.res, '/admin/messages?err=Conversation+not+found');
+
+    const form = parseForm(await readBody(ctx.req, 64 * 1024));
+    if (!csrfValid(session, form)) {
+      return redirect(ctx.res, `/admin/messages/${encodeURIComponent(key)}?err=CSRF+check+failed`);
+    }
+
+    const reply = String(form.reply || '').trim().slice(0, 4000);
+    if (!reply) return redirect(ctx.res, `/admin/messages/${encodeURIComponent(key)}?err=Empty+reply`);
+
+    const first = thread[0];
+    const channel = first.channel || 'web';
+    const handle = first.handle || null;
+    const phone = handle && /^[+\d][\d\s()-]{5,}$/.test(handle) ? handle : null;
+
+    let status = 'manual';
+    let error = null;
+
+    if (channel === 'whatsapp' && phone && whatsapp.isCloudReady()) {
+      const result = await whatsapp.sendText(phone, reply);
+      status = result.ok ? 'sent' : 'failed';
+      error = result.ok ? null : String(result.reason || 'send failed');
+    }
+
+    db.prepare(
+      `INSERT INTO support_messages (name, email, message, locale, channel, handle, direction, staff_id, status, created_at)
+       VALUES (?, NULL, ?, ?, ?, ?, 'out', ?, ?, ?)`
+    ).run(
+      first.name || null,
+      reply,
+      first.locale || 'en',
+      channel,
+      handle,
+      session.staff_id,
+      status,
+      now()
+    );
+
+    audit({
+      staffId: session.staff_id,
+      action: 'support.reply',
+      entity: 'support',
+      entityId: handle || key,
+      detail: `${channel}:${status}${error ? `:${error}` : ''}`,
+      ip: ctx.ip
+    });
+
+    const back = `/admin/messages/${encodeURIComponent(key)}`;
+    if (channel === 'whatsapp' && !whatsapp.isCloudReady()) {
+      return redirect(ctx.res, `${back}?ok=Reply+recorded&manual=1`);
+    }
+    if (status === 'failed') {
+      return redirect(ctx.res, `${back}?err=${encodeURIComponent('WhatsApp send failed: ' + error)}`);
+    }
+    return redirect(ctx.res, `${back}?ok=Reply+sent`);
+  });
+
+  /* ----------------------------- visits ----------------------------- */
+
+  function ipMask(ip) {
+    if (!ip) return 'â€”';
+    const s = String(ip);
+    if (s.includes('.')) {
+      const p = s.split('.');
+      return `${p[0]}.${p[1]}.â€¢.â€¢`;
+    }
+    return `${s.slice(0, 8)}â€¦`;
+  }
+
+  router.get('/admin/visits', (ctx) => {
+    const session = requireStaff(ctx);
+    if (!session) return;
+
+    const startOfDay = new Date();
+    startOfDay.setHours(0, 0, 0, 0);
+    const since = startOfDay.toISOString();
+
+    const today = db.prepare('SELECT COUNT(*) AS c FROM visits WHERE created_at >= ?').get(since).c;
+    const unique = db
+      .prepare('SELECT COUNT(DISTINCT visitor_id) AS c FROM visits WHERE created_at >= ?')
+      .get(since).c;
+
+    const countries = db
+      .prepare(
+        `SELECT flag, country_name, COUNT(*) AS c FROM visits
+          WHERE created_at >= ? GROUP BY country_code ORDER BY c DESC LIMIT 6`
+      )
+      .all(since);
+
+    const rows = db
+      .prepare('SELECT * FROM visits ORDER BY id DESC LIMIT 150')
+      .all();
+
+    const chips = countries.length
+      ? countries.map((c) => `<span class="chip">${esc(c.flag || 'ðŸŒ')} ${esc(c.country_name || 'Unknown')} <b>${c.c}</b></span>`).join('')
+      : '<span class="muted">No visits recorded yet today.</span>';
+
+    const table = rows
+      .map(
+        (v) => `<tr>
+          <td class="nowrap muted">${esc(v.created_at.slice(0, 16).replace('T', ' '))}</td>
+          <td>${esc(v.flag || 'ðŸŒ')} ${esc(v.country_name || 'Unknown')}${
+            v.city ? `<br><span class="muted">${esc(v.city)}</span>` : ''
+          }</td>
+          <td class="mono nowrap">${esc(canSeePii(session) ? v.ip || 'â€”' : ipMask(v.ip))}</td>
+          <td class="mono">${esc(v.path || 'â€”')}</td>
+          <td>${esc(v.locale || 'â€”')}</td>
+          <td class="muted">${esc(visitors.deviceOf(v.user_agent))}</td>
+        </tr>`
+      )
+      .join('');
+
+    const body = `
+${flash(ctx.query)}
+<h1>Visitors</h1>
+<p class="muted">Page views, newest first. Country and city come from the IP; a name only appears when the person gives one.</p>
+
+<div class="stat">
+  <div class="box"><span class="n">${today}</span><span class="l">Pings today</span></div>
+  <div class="box"><span class="n">${unique}</span><span class="l">Unique visitors today</span></div>
+  <div class="box"><span class="n">${db.prepare('SELECT COUNT(*) AS c FROM visits').get().c}</span><span class="l">Stored (90 days)</span></div>
+</div>
+
+<div class="panel">
+  <h2>Where they came from today</h2>
+  <p class="chips">${chips}</p>
+</div>
+
+<div class="panel">
+  <h2>Recent pings</h2>
+  <div class="table-scroll">
+    <table>
+      <tr><th>When</th><th>Location</th><th>IP</th><th>Page</th><th>Lang</th><th>Device</th></tr>
+      ${table || '<tr><td colspan="6" class="muted">Nothing yet. Open the public site in a browser.</td></tr>'}
+    </table>
+  </div>
+  <div class="btn-row">
+    <a class="btn btn-sm btn-ghost" href="/admin/export/visits.csv">Export CSV</a>
+    <form class="inline-form" method="post" action="/admin/visits/clear">
+      <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
+      <button class="btn btn-sm btn-ghost" type="submit">Clear log</button>
+    </form>
+  </div>
+</div>`;
+    sendHtml(ctx.res, 200, adminPage({ title: 'Visitors', staff: session, csrf: session.csrf, body }));
+  });
+
+  router.post('/admin/visits/clear', async (ctx) => {
+    const session = requireStaff(ctx);
+    if (!session) return;
+    const form = parseForm(await readBody(ctx.req, 16 * 1024));
+    if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/visits?err=CSRF+check+failed');
+
+    const removed = db.prepare('DELETE FROM visits').run().changes;
+    audit({ staffId: session.staff_id, action: 'visits.clear', detail: String(removed), ip: ctx.ip });
+    redirect(ctx.res, '/admin/visits?ok=Visitor+log+cleared');
+  });
+
+  /* -------------------------- bulk email ---------------------------- */
+
+  const SEGMENTS = {
+    all: { label: 'Everyone with an email', sql: '' },
+    claimed: { label: 'Confirmed their details', sql: ` AND status IN ('claimed','card_ready','delivered')` },
+    card_ready: { label: 'Card ready', sql: ` AND status = 'card_ready'` },
+    delivered: { label: 'Delivered', sql: ` AND status = 'delivered'` }
+  };
+
+  function recipientsFor(segment, locale) {
+    const base = `SELECT * FROM claims
+                   WHERE email IS NOT NULL AND TRIM(email) <> '' AND email_optout = 0`;
+    const sql = `${base}${SEGMENTS[segment] ? SEGMENTS[segment].sql : ''}${locale ? ' AND locale = ?' : ''} ORDER BY id`;
+    return locale ? db.prepare(sql).all(locale) : db.prepare(sql).all();
+  }
+
+  router.get('/admin/email', (ctx) => {
+    const session = requireStaff(ctx);
+    if (!session) return;
+
+    const st = mailer.status();
+    const counts = Object.entries(SEGMENTS)
+      .map(([key, seg]) => {
+        const n = recipientsFor(key, null).length;
+        return `<option value="${key}"${key === 'all' ? ' selected' : ''}>${esc(seg.label)} â€” ${n}</option>`;
+      })
+      .join('');
+
+    const localeOptions = [
+      `<option value="">Any language</option>`,
+      ...LOCALES.map((l) => `<option value="${esc(l.code)}">${esc(l.label)} (${esc(l.code)})</option>`)
+    ].join('');
+
+    const body = `
+${flash(ctx.query)}
+<h1>Email families</h1>
+
+<div class="panel">
+  <h2>Sender status</h2>
+  <p>
+    ${
+      st.on
+        ? `<span class="badge badge-ok">${esc(st.provider)}</span> sending is on.`
+        : `<span class="badge">off</span> ${esc(st.reason)}.`
+    }
+  </p>
+  <p class="muted">
+    Free tier cap: ${mailer.DAILY_CAP} per day Â· ${mailer.sentToday()} sent in the last 24h Â·
+    ${mailer.remainingToday()} remaining.
+  </p>
+  ${
+    st.on
+      ? ''
+      : `<p class="hint">Set EMAIL_ENABLED=true and a BREVO_API_KEY (or RESEND_API_KEY) in <span class="mono">.env</span>.
+         Brevo's free tier works from a verified sender address, so you don't need a domain. Until then you can
+         still use <em>Preview only</em> to check exactly what would be sent.</p>`
+  }
+</div>
+
+<div class="panel">
+  <h2>Compose</h2>
+  <form method="post" action="/admin/email">
+    <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
+
+    <label for="segment">Who receives this</label>
+    <select id="segment" name="segment">${counts}</select>
+
+    <label for="locale">Only this language (optional)</label>
+    <select id="locale" name="locale">${localeOptions}</select>
+
+    <label for="subject">Subject</label>
+    <input id="subject" name="subject" type="text" maxlength="160" required
+           placeholder="Your card is ready, {first_name}">
+
+    <label for="body">Message</label>
+    <textarea id="body" name="body" rows="10" required maxlength="4000"
+              placeholder="Hello {name},&#10;&#10;Your card is ready to open.&#10;&#10;With warm wishes,"></textarea>
+    <p class="hint">
+      Personalisation: <span class="mono">{name}</span> <span class="mono">{first_name}</span>
+      <span class="mono">{city}</span> <span class="mono">{ref}</span> <span class="mono">{link}</span>.
+      Every email carries the no-fee promise, your Reply-To and a one-click opt-out.
+    </p>
+
+    <label class="check">
+      <input type="checkbox" name="preview" value="1"> Preview only â€” don't contact anyone
+    </label>
+
+    <div class="form-actions"><button class="btn" type="submit">Send</button></div>
+  </form>
+</div>
+
+<div class="panel">
+  <h2>Want the list instead?</h2>
+  <p class="muted">Export every address with name, phone, city and consent flag.</p>
+  <a class="btn btn-sm btn-ghost" href="/admin/export/emails.csv">Download emails CSV</a>
+  <a class="btn btn-sm btn-ghost" href="/admin/export/claims.csv">Download full claims CSV</a>
+</div>`;
+
+    sendHtml(ctx.res, 200, adminPage({ title: 'Email', staff: session, csrf: session.csrf, body }));
+  });
+
+  router.post('/admin/email', async (ctx) => {
+    const session = requireStaff(ctx);
+    if (!session) return;
+
+    const form = parseForm(await readBody(ctx.req, 256 * 1024));
+    if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/email?err=CSRF+check+failed');
+
+    const subject = String(form.subject || '').trim().slice(0, 160);
+    const text = String(form.body || '').trim().slice(0, 4000);
+    const segment = SEGMENTS[form.segment] ? form.segment : 'all';
+    const locale = LOCALES.some((l) => l.code === form.locale) ? form.locale : null;
+    const preview = form.preview === '1';
+
+    if (!subject || !text) return redirect(ctx.res, '/admin/email?err=Subject+and+message+are+required');
+
+    const recipients = recipientsFor(segment, locale);
+    if (!recipients.length) return redirect(ctx.res, '/admin/email?err=Nobody+in+that+segment+has+an+email');
+
+    const cap = Math.min(mailer.remainingToday(), 200);
+    const batch = preview ? recipients : recipients.slice(0, Math.max(0, cap));
+
+    if (!preview && cap === 0) {
+      return redirect(ctx.res, '/admin/email?err=Daily+cap+reached,+try+again+tomorrow');
+    }
+
+    const results = [];
+    for (const claim of batch) {
+      const personalSubject = mailer.fill(subject, claim);
+      const personalBody = mailer.fill(text, claim);
+      const r = await mailer.sendOne({
+        claim,
+        to: claim.email,
+        subject: personalSubject,
+        body: personalBody,
+        segment,
+        staffId: session.staff_id,
+        whatsappLink: whatsapp.chatLink(),
+        dryRun: preview
+      });
+      results.push({ ...r, name: claim.family_name || '', ref: claim.ref });
+      if (!preview) await new Promise((resolve) => setTimeout(resolve, 120));
+    }
+
+    const sent = results.filter((r) => r.ok && !r.dryRun).length;
+    const failed = results.filter((r) => !r.ok && !r.skipped).length;
+    const skipped = results.filter((r) => r.skipped).length;
+    const remaining = recipients.length - batch.length;
+
+    audit({
+      staffId: session.staff_id,
+      action: preview ? 'email.preview' : 'email.bulk_send',
+      entity: 'email',
+      detail: `${segment}${locale ? `/${locale}` : ''} Â· ${batch.length} Â· sent ${sent} Â· failed ${failed} Â· skipped ${skipped}`,
+      ip: ctx.ip
+    });
+
+    const rows = results.slice(0, 200).map(
+      (r) => `<tr>
+        <td class="mono">${esc(r.ref || '')}</td>
+        <td>${esc(r.name || '')}</td>
+        <td class="mono">${esc(r.to || '')}</td>
+        <td>${
+          r.dryRun
+            ? '<span class="badge">preview</span>'
+            : r.ok
+              ? '<span class="badge badge-ok">sent</span>'
+              : r.skipped
+                ? '<span class="badge">skipped</span>'
+                : '<span class="badge badge-warn">failed</span>'
+        }</td>
+        <td class="muted">${esc(r.error || '')}</td>
+      </tr>`
+    ).join('');
+
+    const body = `
+<h1>${preview ? 'Preview' : 'Sent'}</h1>
+<div class="stat">
+  <div class="box"><span class="n">${batch.length}</span><span class="l">${preview ? 'Prepared' : 'Attempted'}</span></div>
+  <div class="box"><span class="n">${sent}</span><span class="l">Sent</span></div>
+  <div class="box"><span class="n">${failed}</span><span class="l">Failed</span></div>
+  <div class="box"><span class="n">${skipped}</span><span class="l">Skipped</span></div>
+</div>
+${remaining > 0 ? `<div class="notice"><strong>${remaining} more</strong> were left for the next run â€” that keeps us inside the free daily limit.</div>` : ''}
+${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left this server. Untick "Preview only" to send.</div>` : ''}
+<div class="panel">
+  <div class="table-scroll">
+    <table>
+      <tr><th>Ref</th><th>Name</th><th>To</th><th>Result</th><th>Note</th></tr>
+      ${rows}
+    </table>
+  </div>
+</div>
+<p><a class="btn btn-sm btn-ghost" href="/admin/email">Back to compose</a></p>`;
+
+    sendHtml(ctx.res, 200, adminPage({ title: 'Email result', staff: session, csrf: session.csrf, body }));
+  });
+
+  /* ----------------------------- exports ---------------------------- */
+
+  router.get('/admin/export/claims.csv', (ctx) => {
+    const session = requireStaff(ctx);
+    if (!session) return;
+
+    // Exporting a customer list is a meaningful act: it gets an audit row.
+    audit({
+      staffId: session.staff_id,
+      action: 'export.claims',
+      entity: 'export',
+      detail: 'claims.csv',
+      ip: ctx.ip
+    });
+
+    const rows = db
+      .prepare(
+        `SELECT c.*, d.country_code, d.flag
+           FROM claims c LEFT JOIN destinations d ON d.id = c.destination_id
+          ORDER BY c.id`
+      )
+      .all();
+
+    const pii = canSeePii(session);
+
+    sendCsv(
+      ctx.res,
+      safeFilename('little-lantern-claims'),
+      toCsv(
+        [
+          { label: 'ref', get: (r) => r.ref },
+          { label: 'family_name', get: (r) => r.family_name },
+          { label: 'email', get: (r) => (pii ? r.email : r.email ? 'masked' : '') },
+          { label: 'phone', get: (r) => (pii ? r.phone : r.phone ? 'masked' : '') },
+          { label: 'city', get: (r) => r.city },
+          { label: 'country', get: (r) => r.country_code },
+          { label: 'locale', get: (r) => r.locale },
+          { label: 'status', get: (r) => r.status },
+          { label: 'email_optout', get: (r) => (r.email_optout ? 'yes' : 'no') },
+          { label: 'created_at', get: (r) => r.created_at },
+          { label: 'claimed_at', get: (r) => r.claimed_at },
+          { label: 'card', get: (r) => (r.gift_path ? 'yes' : 'no') }
+        ],
+        rows
+      )
+    );
+  });
+
+  router.get('/admin/export/emails.csv', (ctx) => {
+    const session = requireStaff(ctx);
+    if (!session) return;
+
+    audit({
+      staffId: session.staff_id,
+      action: 'export.emails',
+      entity: 'export',
+      detail: 'emails.csv',
+      ip: ctx.ip
+    });
+
+    const rows = db
+      .prepare(
+        `SELECT c.ref, c.family_name, c.email, c.phone, c.city, c.locale, c.email_optout, d.country_code
+           FROM claims c LEFT JOIN destinations d ON d.id = c.destination_id
+          WHERE c.email IS NOT NULL AND TRIM(c.email) <> ''
+          ORDER BY c.id`
+      )
+      .all();
+
+    const pii = canSeePii(session);
+
+    sendCsv(
+      ctx.res,
+      safeFilename('little-lantern-emails'),
+      toCsv(
+        [
+          { label: 'ref', get: (r) => r.ref },
+          { label: 'name', get: (r) => r.family_name },
+          { label: 'email', get: (r) => (pii ? r.email : 'masked') },
+          { label: 'phone', get: (r) => (pii ? r.phone : r.phone ? 'masked' : '') },
+          { label: 'city', get: (r) => r.city },
+          { label: 'country', get: (r) => r.country_code },
+          { label: 'locale', get: (r) => r.locale },
+          { label: 'opt_out', get: (r) => (r.email_optout ? 'yes' : 'no') }
+        ],
+        rows
+      )
+    );
+  });
+
+  router.get('/admin/export/visits.csv', (ctx) => {
+    const session = requireStaff(ctx);
+    if (!session) return;
+
+    audit({
+      staffId: session.staff_id,
+      action: 'export.visits',
+      entity: 'export',
+      detail: 'visits.csv',
+      ip: ctx.ip
+    });
+
+    const rows = db.prepare('SELECT * FROM visits ORDER BY id').all();
+    const pii = canSeePii(session);
+
+    sendCsv(
+      ctx.res,
+      safeFilename('little-lantern-visits'),
+      toCsv(
+        [
+          { label: 'time', get: (r) => r.created_at },
+          { label: 'country', get: (r) => r.country_name },
+          { label: 'code', get: (r) => r.country_code },
+          { label: 'city', get: (r) => r.city },
+          { label: 'ip', get: (r) => (pii ? r.ip : ipMask(r.ip)) },
+          { label: 'page', get: (r) => r.path },
+          { label: 'language', get: (r) => r.locale },
+          { label: 'referrer', get: (r) => r.referrer },
+          { label: 'device', get: (r) => r.user_agent }
+        ],
+        rows
+      )
+    );
+  });
+
+  /* -------------------------- opening hours ------------------------ */
+
+  const DAY_LABEL = {
+    mon: 'Monday',
+    tue: 'Tuesday',
+    wed: 'Wednesday',
+    thu: 'Thursday',
+    fri: 'Friday',
+    sat: 'Saturday',
+    sun: 'Sunday'
+  };
+
+  router.get('/admin/hours', (ctx) => {
+    const session = requireStaff(ctx);
+    if (!session) return;
+
+    const schedule = hours.getSchedule();
+    const live = hours.status(new Date(), null);
+
+    const rows = hours.DAYS.map((day) => {
+      const window = (schedule.days[day] || [])[0] || null;
+      return `<tr>
+        <td><strong>${DAY_LABEL[day]}</strong></td>
+        <td><label class="check"><input type="checkbox" name="closed_${day}" value="1"${
+          window ? '' : ' checked'
+        }> Closed</label></td>
+        <td><input type="time" name="open_${day}" value="${esc(window ? window.open : '09:00')}"></td>
+        <td><input type="time" name="close_${day}" value="${esc(window ? window.close : '18:00')}"></td>
+      </tr>`;
+    }).join('');
+
+    const zones = [
+      'Europe/London', 'Europe/Lisbon', 'Europe/Berlin', 'Europe/Paris', 'Europe/Madrid',
+      'Asia/Bangkok', 'Asia/Kuala_Lumpur', 'Asia/Yangon', 'Asia/Jakarta', 'Asia/Makassar',
+      'Asia/Singapore', 'Asia/Hong_Kong', 'Asia/Tokyo', 'Asia/Dubai', 'Australia/Sydney',
+      'America/New_York', 'America/Los_Angeles', 'UTC'
+    ];
+
+    const liveText =
+      live.state === 'online'
+        ? '<span class="badge badge-ok">Online now</span>'
+        : live.state === 'away'
+          ? `<span class="badge badge-warn">Away</span> next opening ${esc(live.next.officeLabel)}`
+          : '<span class="badge">Offline</span>';
+
+    const body = `
+${flash(ctx.query)}
+<h1>Customer-care hours</h1>
+<p class="muted">The public support page reads this live. Nothing here is a promise we cannot keep â€” it is simply when you are at the desk.</p>
+
+<div class="panel">
+  <h2>Right now</h2>
+  <p>${liveText}</p>
+  <p class="muted">Office clock: ${esc(live.officeTime)} Â· ${esc(schedule.timezone)}</p>
+</div>
+
+<form method="post" action="/admin/hours">
+  <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
+
+  <div class="panel">
+    <h2>Mode</h2>
+    <label class="check"><input type="radio" name="mode" value="auto"${
+      schedule.mode === 'auto' ? ' checked' : ''
+    }> Follow the schedule below</label>
+    <label class="check"><input type="radio" name="mode" value="on"${
+      schedule.mode === 'on' ? ' checked' : ''
+    }> Force online (ignore the schedule)</label>
+    <label class="check"><input type="radio" name="mode" value="off"${
+      schedule.mode === 'off' ? ' checked' : ''
+    }> Force offline (holiday / away)</label>
+  </div>
+
+  <div class="panel">
+    <h2>Timezone and hours</h2>
+    <label for="timezone">Your timezone (IANA name)</label>
+    <input id="timezone" name="timezone" type="text" list="tz-list" value="${esc(schedule.timezone)}"
+           placeholder="Europe/London" required>
+    <datalist id="tz-list">${zones.map((z) => `<option value="${esc(z)}"></option>`).join('')}</datalist>
+    <p class="hint">Times below are in this timezone, not the visitor's. Visitors see the conversion on the support page.</p>
+
+    <div class="table-scroll">
+      <table class="hours-table">
+        <tr><th>Day</th><th>Status</th><th>Opens</th><th>Closes</th></tr>
+        ${rows}
+      </table>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Short note (optional)</h2>
+    <label for="note">Shown under the status, in English</label>
+    <input id="note" name="note" type="text" maxlength="300" value="${esc(schedule.note)}"
+           placeholder="We are closed for Chinese New Year and back on 8 February.">
+  </div>
+
+  <div class="form-actions"><button class="btn" type="submit">Save hours</button></div>
+</form>
+
+<p><a class="btn btn-sm btn-ghost" href="/support" target="_blank" rel="noopener">See the public page</a></p>`;
+
+    sendHtml(ctx.res, 200, adminPage({ title: 'Customer-care hours', staff: session, csrf: session.csrf, body }));
+  });
+
+  router.post('/admin/hours', async (ctx) => {
+    const session = requireStaff(ctx);
+    if (!session) return;
+
+    const form = parseForm(await readBody(ctx.req, 32 * 1024));
+    if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/hours?err=CSRF+check+failed');
+
+    const days = {};
+    for (const day of hours.DAYS) {
+      if (form[`closed_${day}`] === '1') {
+        days[day] = [];
+        continue;
+      }
+      const open = String(form[`open_${day}`] || '').trim();
+      const close = String(form[`close_${day}`] || '').trim();
+      if (hours.minutesOf(open) === null || hours.minutesOf(close) === null) {
+        return redirect(ctx.res, `/admin/hours?err=${encodeURIComponent(`Invalid time for ${DAY_LABEL[day]}`)}`);
+      }
+      if (hours.minutesOf(close) <= hours.minutesOf(open)) {
+        return redirect(
+          ctx.res,
+          `/admin/hours?err=${encodeURIComponent(`${DAY_LABEL[day]}: closing time must be after opening time`)}`
+        );
+      }
+      days[day] = [{ open, close }];
+    }
+
+    const tz = String(form.timezone || '').trim();
+    if (!hours.isTimezone(tz)) {
+      return redirect(ctx.res, `/admin/hours?err=${encodeURIComponent('Unknown timezone: ' + tz)}`);
+    }
+
+    const saved = hours.saveSchedule({
+      mode: form.mode,
+      timezone: tz,
+      days,
+      note: form.note
+    });
+
+    audit({
+      staffId: session.staff_id,
+      action: 'hours.update',
+      entity: 'settings',
+      detail: `${saved.mode} ${saved.timezone}`,
+      ip: ctx.ip
+    });
+
+    redirect(ctx.res, '/admin/hours?ok=Hours+saved');
+  });
+
+  /* ---------------------------- email log -------------------------- */
+
+  router.get('/admin/emails', (ctx) => {
+    const session = requireStaff(ctx);
+    if (!session) return;
+
+    const rows = db
+      .prepare(
+        `SELECT e.*, c.family_name, s.email AS staff_email
+           FROM emails e
+      LEFT JOIN claims c ON c.id = e.claim_id
+      LEFT JOIN staff s ON s.id = e.staff_id
+          ORDER BY e.id DESC LIMIT 200`
+      )
+      .all();
+
+    const table = rows
+      .map(
+        (e) => `<tr>
+          <td class="nowrap muted">${esc(e.created_at.slice(0, 16).replace('T', ' '))}</td>
+          <td>${esc(e.family_name || 'â€”')}<br><span class="mono muted">${esc(e.to_email)}</span></td>
+          <td>${esc(e.subject)}</td>
+          <td><span class="badge${
+            e.status === 'sent' ? ' badge-ok' : e.status === 'failed' ? ' badge-warn' : ''
+          }">${esc(e.status)}</span></td>
+          <td class="muted">${esc(e.provider || '')} ${esc(e.error || '')}</td>
+          <td class="muted">${esc(e.staff_email || 'system')}</td>
+        </tr>`
+      )
+      .join('');
+
+    const body = `
+<h1>Email log</h1>
+<p class="muted">Every attempt, including skipped and failed sends. Nothing disappears silently.</p>
+<div class="panel">
+  <div class="table-scroll">
+    <table>
+      <tr><th>When</th><th>To</th><th>Subject</th><th>Status</th><th>Provider / error</th><th>By</th></tr>
+      ${table || '<tr><td colspan="6" class="muted">Nothing sent yet.</td></tr>'}
+    </table>
+  </div>
+  <p><a class="btn btn-sm btn-ghost" href="/admin/email">Compose</a></p>
+</div>`;
+    sendHtml(ctx.res, 200, adminPage({ title: 'Email log', staff: session, csrf: session.csrf, body }));
+  });
+
+  /* ------------------------------ audit ----------------------------- */
+
+  router.get('/admin/audit', (ctx) => {
+    const session = requireStaff(ctx);
+    if (!session) return;
+
+    const rows = db
+      .prepare(
+        `SELECT a.*, s.email FROM audit_log a LEFT JOIN staff s ON s.id = a.staff_id
+          ORDER BY a.id DESC LIMIT 200`
+      )
+      .all();
+
+    const table = rows
+      .map(
+        (a) => `<tr>
+          <td class="nowrap muted">${esc(a.created_at.slice(0, 19).replace('T', ' '))}</td>
+          <td>${esc(a.email || 'â€”')}</td>
+          <td class="mono">${esc(a.action)}</td>
+          <td>${esc(a.entity || '')} ${esc(a.entity_id || '')}</td>
+          <td>${esc(a.detail || '')}</td>
+          <td class="mono muted">${esc(a.ip || '')}</td>
+        </tr>`
+      )
+      .join('');
+
+    const body = `
+<h1>Audit log</h1>
+<p class="muted">Every admin action, newest first. This is your answer if anyone ever asks "who did that?".</p>
+<div class="panel">
+  <div class="table-scroll">
+    <table>
+      <tr><th>When</th><th>Who</th><th>Action</th><th>Target</th><th>Detail</th><th>IP</th></tr>
+      ${table || '<tr><td colspan="6" class="muted">Nothing logged yet.</td></tr>'}
+    </table>
+  </div>
+</div>`;
+    sendHtml(ctx.res, 200, adminPage({ title: 'Audit', staff: session, csrf: session.csrf, body }));
+  });
+}
+
+module.exports = { register, maskPhone, claimLink };
+

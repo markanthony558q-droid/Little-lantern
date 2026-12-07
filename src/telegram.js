@@ -1,0 +1,84 @@
+'use strict';
+
+/**
+ * Telegram helpers. Used for admin alerts and (optionally) for the
+ * admin bot menu. All calls fail soft: the site must keep working
+ * even if Telegram is unreachable.
+ */
+
+const TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
+const CHAT_ID = process.env.TELEGRAM_CHAT_ID || '';
+
+const escapeHtml = (value) =>
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+
+function isConfigured() {
+  return Boolean(TOKEN && CHAT_ID);
+}
+
+async function api(method, payload) {
+  if (!TOKEN) throw new Error('TELEGRAM_BOT_TOKEN is not set');
+  const res = await fetch(`https://api.telegram.org/bot${TOKEN}/${method}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!data.ok) {
+    throw new Error(`Telegram ${method} failed: ${data.description || res.status}`);
+  }
+  return data.result;
+}
+
+async function sendMessage(text, options = {}) {
+  const payload = {
+    chat_id: options.chatId || CHAT_ID,
+    text,
+    parse_mode: options.parseMode || 'HTML',
+    disable_web_page_preview: true,
+    ...(options.replyMarkup ? { reply_markup: options.replyMarkup } : {})
+  };
+  return api('sendMessage', payload);
+}
+
+/**
+ * Notify the operator. Never throws.
+ */
+async function notify(text) {
+  if (!isConfigured()) {
+    console.log(`[telegram:disabled] ${text.replace(/\n/g, ' | ')}`);
+    return { ok: false, reason: 'not-configured' };
+  }
+  try {
+    await sendMessage(text);
+    return { ok: true };
+  } catch (err) {
+    console.error('[telegram] notify failed:', err.message);
+    return { ok: false, reason: err.message };
+  }
+}
+
+async function getFilePath(fileId) {
+  const result = await api('getFile', { file_id: fileId });
+  return result.file_path;
+}
+
+async function downloadFile(filePath) {
+  const res = await fetch(`https://api.telegram.org/file/bot${TOKEN}/${filePath}`);
+  if (!res.ok) throw new Error(`Telegram file download failed: ${res.status}`);
+  const arrayBuffer = await res.arrayBuffer();
+  return Buffer.from(arrayBuffer);
+}
+
+module.exports = {
+  isConfigured,
+  sendMessage,
+  notify,
+  getFilePath,
+  downloadFile,
+  escapeHtml,
+  api
+};
