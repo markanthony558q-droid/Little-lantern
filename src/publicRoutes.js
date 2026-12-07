@@ -111,8 +111,15 @@ function register(router) {
       <h1>${esc(t(locale, 'home.hero_title'))}</h1>
       <p class="hero-lead">${esc(t(locale, 'home.hero_sub'))}</p>
       <div class="hero-actions">
-        <a class="btn" href="/destinations">${esc(t(locale, 'home.cta'))}</a>
+        <a class="btn" href="/signup">Sign up</a>
+        <a class="btn btn-ghost hero-ghost" href="/signup/login">Log in</a>
         <a class="btn btn-ghost hero-ghost" href="#track-card">${esc(t(locale, 'home.track_title'))}</a>
+      </div>
+      <div class="hero-badges fade-up">
+        <span class="hero-badge floaty">🎁 Free gifts for families</span>
+        <span class="hero-badge">✈️ Careful delivery by air</span>
+        <span class="hero-badge">🚢 Delivery by sea</span>
+        <span class="hero-badge">📦 Track your gift online</span>
       </div>
       <div class="hero-trust">
         <span>🌍 ${esc(t(locale, 'dest.open_anywhere'))}</span>
@@ -138,6 +145,31 @@ function register(router) {
         </div>
         <p class="muted track-note">?? ${esc(t(locale, 'dest.open_anywhere'))}</p>
       </form>
+    </div>
+  </div>
+</section>
+
+<section class="section about-band" id="about-us">
+  <div class="wrap">
+    <p class="eyebrow eyebrow-dark">About us</p>
+    <h2>Little Lantern Gifts &amp; Cargo Care</h2>
+    <p class="lead">Little Lantern is a gifting cargo company with a simple mission: send free gifts to families and deliver them with care. We confirm details, prepare each gift, and help families monitor their gift progress online. No fees to families.</p>
+    <div class="grid" style="margin-top:18px;">
+      <div class="card fade-up"><div class="service-icon">🎁</div><h3>Gift preparation</h3><p>We prepare every Little Lantern gift with care for families.</p></div>
+      <div class="card fade-up"><div class="service-icon">✈️</div><h3>Air &amp; sea cargo delivery</h3><p>Gifts are arranged for delivery by air or sea depending on the route.</p></div>
+      <div class="card fade-up"><div class="service-icon">📦</div><h3>Track your gift</h3><p>Log in to your dashboard to monitor approval and gift delivery progress.</p></div>
+    </div>
+    <p style="margin-top:16px;"><a class="btn" href="/signup">Sign up</a> <a class="btn btn-outline" href="/signup/login">Log in</a></p>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap">
+    <div class="notice panel" style="text-align:center;">
+      <p class="eyebrow eyebrow-dark">Happy free delivery</p>
+      <h2 style="margin-bottom:8px;">Free gifts. Real cargo care. Happy delivery.</h2>
+      <p class="muted" style="margin-bottom:14px;">Little Lantern gifts are delivered with care. Families do not pay fees. Come back and log in to monitor your approval and gift progress.</p>
+      <a class="btn" href="/signup">Sign up</a> <a class="btn btn-outline" href="/support">Contact support</a>
     </div>
   </div>
 </section>
