@@ -3,12 +3,12 @@
     name: little-lantern
     runtime: node
     plan: free
-    buildCommand: ""
-    startCommand: npm start
+    buildCommand: npm install --omit=dev || echo no-deps
+    startCommand: node src/server.js
     healthCheckPath: /healthz
     envVars:
       - key: NODE_VERSION
-        value: "26"
+        value: "22.16.0"
       - key: BASE_URL
         sync: false
       - key: ADMIN_EMAIL
