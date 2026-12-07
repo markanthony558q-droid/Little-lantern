@@ -154,7 +154,7 @@ function register(router) {
   <div class="wrap">
     <p class="eyebrow eyebrow-dark">${esc(t(locale, 'home.markets_title'))}</p>
     <h2>${esc(t(locale, 'home.markets_title'))}</h2>
-    <p class="lead">${esc(t(locale, 'home.markets_sub'))}</p>
+    <p class="lead">${esc(marketsSub)}</p>
     <div class="grid grid-destinations">${cards}</div>
 
     <div class="coming-soon">

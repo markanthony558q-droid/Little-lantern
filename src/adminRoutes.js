@@ -1509,7 +1509,7 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
 
   router.get('/admin/settings', (ctx) => {
     const session = requireStaff(ctx); if (!session) return;
-    const keys = ['site_name','campaign','support_whatsapp','support_line','support_telegram','support_email','signups_open','visitor_pings'];
+    const keys = ['site_name','campaign','support_whatsapp','support_line','support_telegram','support_email','signups_open','visitor_pings','home_hero_title','home_hero_sub','home_cta','home_markets_sub'];
     const vals = {};
     for (const k of keys) { const row = db.prepare('SELECT value FROM settings WHERE key=?').get(k); vals[k]=row?row.value:''; }
     if(vals.site_name==='') vals.site_name = process.env.SITE_NAME||'Little Lantern';
@@ -1533,6 +1533,11 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
         <label>Support email</label><input name="support_email" value="${esc(vals.support_email)}">
         <label>Signups open</label><select name="signups_open"><option value="1" ${vals.signups_open!=='0'?'selected':''}>Open</option><option value="0" ${vals.signups_open==='0'?'selected':''}>Closed</option></select>
         <label>Visitor pings</label><select name="visitor_pings"><option value="1" ${vals.visitor_pings!=='0'?'selected':''}>On</option><option value="0" ${vals.visitor_pings==='0'?'selected':''}>Off</option></select>
+        <hr><h2>Home page text</h2>
+        <label>Hero title</label><input name="home_hero_title" value="${esc(vals.home_hero_title||'')}">
+        <label>Hero subtitle</label><textarea name="home_hero_sub" rows="3">${esc(vals.home_hero_sub||'')}</textarea>
+        <label>Button text</label><input name="home_cta" value="${esc(vals.home_cta||'')}">
+        <label>Markets subtitle</label><textarea name="home_markets_sub" rows="2">${esc(vals.home_markets_sub||'')}</textarea>
         <div class="form-actions"><button class="btn" type="submit">Save settings</button></div>
       </form>`;
     sendHtml(ctx.res,200,adminPage({title:'Settings',staff:session,csrf:session.csrf,body}));
@@ -1542,7 +1547,7 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
     const session = requireStaff(ctx); if (!session) return;
     const form = parseForm(await readBody(ctx.req, 32*1024));
     if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/settings?err=CSRF+check+failed');
-    for (const k of ['site_name','campaign','support_whatsapp','support_line','support_telegram','support_email','signups_open','visitor_pings']){
+    for (const k of ['site_name','campaign','support_whatsapp','support_line','support_telegram','support_email','signups_open','visitor_pings','home_hero_title','home_hero_sub','home_cta','home_markets_sub']){
       db.prepare("INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(k, String(form[k]||'').trim());
     }
     redirect(ctx.res, '/admin/settings?ok=Saved');
