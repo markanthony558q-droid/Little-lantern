@@ -311,14 +311,26 @@ ${flash(ctx.query)}
         <p><strong>City/Country:</strong> ${esc(row.city||'')} / ${esc(row.country||'')}</p>
         <p><strong>Status:</strong> ${esc(row.status)}</p>
         <p><strong>Verification code:</strong> <span class="mono">${esc(row.verify_code||'-')}</span></p>
+        <p><strong>Referral code:</strong> <span class="mono">${esc(row.ref)}</span></p>
+        <p><strong>Referred by:</strong> <span class="mono">${esc(row.ref_code||'-')}</span></p>
+        <p><strong>People brought:</strong> ${esc(String((db.prepare("SELECT COUNT(*) AS c FROM signups WHERE UPPER(ref_code)=UPPER(?)").get(row.ref)||{c:0}).c || 0))}</p>
       </div>
       <div class="panel">
-        <h2>Update status</h2>
+        <h2>Update status / delivery</h2>
         <form method="post" action="/admin/signups/${row.id}/status">
           <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
+          <label>Status</label>
           <select name="status">
             ${['pending','waiting','approved','delivered','denied'].map(v=>`<option value="${v}"${row.status===v?' selected':''}>${v}</option>`).join('')}
           </select>
+          <label>Delivery date</label>
+          <input name="delivery_date" type="text" value="${esc(row.delivery_date||'')}" placeholder="YYYY-MM-DD">
+          <label>Delivery location</label>
+          <input name="delivery_location" type="text" value="${esc(row.delivery_location||'')}">
+          <label>Delivery / admin note</label>
+          <textarea name="delivery_note" rows="3">${esc(row.delivery_note||'')}</textarea>
+          <label>Progress label (optional)</label>
+          <input name="admin_progress" type="text" value="${esc(row.admin_progress||'')}" placeholder="Beginner / Task collector / Professional">
           <div class="form-actions"><button class="btn" type="submit">Save</button></div>
         </form>
       </div>
@@ -345,8 +357,8 @@ ${flash(ctx.query)}
     const row = db.prepare('SELECT * FROM signups WHERE id=?').get(id);
     let code = row && row.verify_code;
     if(status==='approved' && !code) code = String(Math.floor(100000+Math.random()*900000));
-    db.prepare('UPDATE signups SET status=?, verify_code=?, updated_at=?, approved_at=CASE WHEN ?="approved" THEN ? ELSE approved_at END WHERE id=?')
-      .run(status, code||null, now(), status, now(), id);
+    db.prepare('UPDATE signups SET status=?, verify_code=?, updated_at=?, approved_at=CASE WHEN ?="approved" THEN ? ELSE approved_at END, delivery_date=?, delivery_location=?, delivery_note=?, admin_progress=? WHERE id=?')
+      .run(status, code||null, now(), status, now(), String(form.delivery_date||'').slice(0,40)||null, String(form.delivery_location||'').slice(0,200)||null, String(form.delivery_note||'').slice(0,1000)||null, String(form.admin_progress||'').slice(0,60)||null, id);
     redirect(ctx.res, '/admin/signups/'+id+'?ok=Saved');
   });
 

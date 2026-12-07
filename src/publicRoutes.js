@@ -665,6 +665,13 @@ function register(router) {
   ${gift}
 
   <div class="panel">
+    <h2>Delivery details</h2>
+    <p><strong>Delivery date:</strong> ${esc(row.delivery_date || 'Not set yet')}</p>
+    <p><strong>Location:</strong> ${esc(row.delivery_location || 'Not set yet')}</p>
+    ${row.delivery_note ? '<p><strong>Note:</strong> ' + esc(row.delivery_note) + '</p>' : '<p class="muted">Delivery details will appear here when available.</p>'}
+  </div>
+
+  <div class="panel">
     <h2>Delivery identification</h2>
     <p class="muted">If you are approved/qualified, submit your preferred means of identification. We use it only to confirm delivery.</p>
     <form method="post" action="/my/id">
