@@ -218,25 +218,23 @@ CREATE TABLE IF NOT EXISTS settings (
 `CREATE INDEX IF NOT EXISTS idx_emails_created ON emails(created_at DESC)`,
 `CREATE INDEX IF NOT EXISTS idx_emails_to ON emails(to_email)`,
 `CREATE TABLE IF NOT EXISTS visits (
-  id         INTEGER PRIMARY KEY AUTOINCREMENT,
-  at         TEXT NOT NULL,
-  ip         TEXT,
-  cf_country TEXT,
-  cf_city    TEXT,
-  cf_region  TEXT,
-  country    TEXT,
-  region     TEXT,
-  city       TEXT,
-  timezone   TEXT,
-  path       TEXT,
-  referrer   TEXT,
-  ua         TEXT,
-  locale     TEXT,
-  visitor_id TEXT,
-  name       TEXT
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  visitor_id   TEXT,
+  ip           TEXT,
+  country_code TEXT,
+  country_name TEXT,
+  flag         TEXT,
+  city         TEXT,
+  region       TEXT,
+  timezone     TEXT,
+  path         TEXT,
+  referrer     TEXT,
+  user_agent   TEXT,
+  locale       TEXT,
+  created_at   TEXT NOT NULL
 )`,
-`CREATE INDEX IF NOT EXISTS idx_visits_at ON visits(at DESC)`,
-`CREATE INDEX IF NOT EXISTS idx_visits_ip ON visits(ip)`
+`CREATE INDEX IF NOT EXISTS idx_visits_created ON visits(created_at)`,
+`CREATE INDEX IF NOT EXISTS idx_visits_visitor ON visits(visitor_id)`
   ]) { try { d.exec(sql); } catch {} }
   // fill optout tokens
   try {
