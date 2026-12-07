@@ -60,7 +60,7 @@ function footer({ locale, t }) {
     <span class="nofee">${esc(t(locale, 'footer.nofee'))}</span>
     <div>${esc(t(locale, 'footer.note'))}</div>
     <div class="small">
-      ${esc(SITE_NAME)} · ${esc(CAMPAIGN)} · <a href="/support">${esc(t(locale, 'support.channels'))}</a>
+      ${esc(SITE_NAME)} · ${esc(CAMPAIGN)} · <a href="/support">${esc(t(locale, 'support.channels'))}</a> · <a href="/signup">Sign up</a> · <a href="/signup/login">Log in</a> · <a href="/my">Dashboard</a>
     </div>
   </div>
 </footer>`;

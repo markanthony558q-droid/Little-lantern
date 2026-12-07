@@ -130,6 +130,23 @@ function register(router) {
   </div>
 </section>
 
+<section class="section" id="account-access">
+  <div class="wrap">
+    <div class="panel track-panel">
+      <div>
+        <p class="eyebrow eyebrow-dark">Account</p>
+        <h2>Sign up / Log in</h2>
+        <p class="muted">Sign up to receive your gift update. Log in to your dashboard to monitor approval, verification code, and gift delivery progress.</p>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start;">
+        <a class="btn" href="/signup">Sign up</a>
+        <a class="btn btn-outline" href="/signup/login">Log in</a>
+        <a class="btn btn-ghost" href="/signup/status">Check signup status</a>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section class="section" id="track-card">
   <div class="wrap">
     <div class="panel track-panel">
@@ -346,7 +363,7 @@ function register(router) {
     if (waNumber) {
       channels.push({
         key: 'whatsapp',
-        label: t(locale, 'support.whatsapp') + ' (for Asians abroad)',
+        label: t(locale, 'support.whatsapp') + ' (for Asians abroad / Europe customers)',
         value: whatsapp.pretty(waNumber),
         href: whatsapp.chatLink(
           waNumber,
@@ -445,7 +462,9 @@ function register(router) {
 
     <div class="panel">
       <h2>${esc(t(locale, 'support.channels'))}</h2>
+      <p class="muted"><strong>WhatsApp:</strong> for Asians abroad / Europe customers. <strong>LINE:</strong> for Asians in Asia.</p>
       ${channelButtons}
+      ${lineId ? `<div class="panel" style="margin-top:12px;"><p><strong>LINE (Asians in Asia)</strong></p><p class="muted">LINE ID/link: <span class="mono">${esc(lineId)}</span></p><p><a class="btn btn-sm" href="${esc(/^https?:\/\//i.test(lineId) ? lineId : 'https://line.me/ti/p/' + encodeURIComponent(lineId))}" target="_blank" rel="noopener">Open LINE</a></p><p class="muted">Scan/open on your phone:</p><img src="https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(/^https?:\/\//i.test(lineId) ? lineId : 'https://line.me/ti/p/' + lineId)}" alt="LINE QR" width="180" height="180" style="border-radius:12px;border:1px solid #eadcc5;background:#fff;"></div>` : ''}
       <div class="notice"><strong>${esc(t(locale, 'support.nofee_note'))}</strong></div>
     </div>
 
