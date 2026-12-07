@@ -103,6 +103,7 @@ function layout({ locale, t, title, description, body, langLinks, active }) {
 </head>
 <body>
 ${header({ locale, t, langLinks, active })}
+<div class="marquee" aria-hidden="true"><div class="marquee-track"><span>Free delivery for families</span><span>No fees, no deposit, no customs money</span><span>Track your gift online</span><span>Careful delivery by air and sea</span><span>Happy free delivery</span><span>Free delivery for families</span><span>No fees, no deposit, no customs money</span><span>Track your gift online</span><span>Careful delivery by air and sea</span><span>Happy free delivery</span></div></div>
 <main>
 ${body}
 </main>
