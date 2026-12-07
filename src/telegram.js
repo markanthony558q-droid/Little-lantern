@@ -73,6 +73,15 @@ async function downloadFile(filePath) {
   return Buffer.from(arrayBuffer);
 }
 
+async function setWebhook(baseUrl) {
+  if (!isConfigured()) return { ok: false, reason: 'not-configured' };
+  const url = String(baseUrl || process.env.BASE_URL || '').replace(/\/+$/,'') + '/telegram/webhook';
+  try {
+    await api('setWebhook', { url, allowed_updates: ['message','callback_query'] });
+    return { ok: true, url };
+  } catch (err) { return { ok: false, reason: err.message }; }
+}
+
 async function registerCommands() {
   if (!isConfigured()) return { ok: false, reason: 'not-configured' };
   try {
@@ -97,6 +106,7 @@ module.exports = {
   sendMessage,
   notify,
   registerCommands,
+  setWebhook,
   getFilePath,
   downloadFile,
   escapeHtml,

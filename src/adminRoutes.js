@@ -323,7 +323,7 @@ ${flash(ctx.query)}
         </form>
       </div>
       <div class="panel">
-        <h2>Upload gift</h2>
+        <h2>Upload gift / cargo picture</h2>
         ${row.gift_path ? '<p>Current: <span class="mono">'+esc(path.basename(row.gift_path))+'</span></p>' : '<p class="muted">No gift yet.</p>'}
         <form method="post" action="/admin/signups/${row.id}/gift" enctype="multipart/form-data">
           <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
@@ -622,7 +622,7 @@ ${flash(ctx.query)}
 </div>
 
 <div class="panel">
-  <h2>Gift / card</h2>
+  <h2>Gift / cargo picture</h2>
   ${claim.gift_path
     ? `<p>Current file: <span class="mono">${esc(path.basename(claim.gift_path))}</span></p>
        ${claim.gift_note ? `<p class="muted">${esc(claim.gift_note)}</p>` : ''}`
@@ -1546,8 +1546,28 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
         <label>Post 3 title</label><input name="give3_title" value="${esc(vals.give3_title||'Little Lantern gift package')}">
         <label>Post 3 image URL</label><input name="give3_img" value="${esc(vals.give3_img||'https://images.unsplash.com/photo-1513201099705-a9746e1e201f?auto=format&fit=crop&w=900&q=80')}">
         <div class="form-actions"><button class="btn" type="submit">Save settings</button></div>
-      </form>`;
+      </form>
+      <div class="panel" style="margin-top:16px;">
+        <h2>Telegram bot</h2>
+        <p class="muted">Set webhook and menu commands (needs TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in Render env).</p>
+        <form method="post" action="/admin/telegram/setup">
+          <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
+          <button class="btn" type="submit">Setup Telegram webhook + menu</button>
+        </form>
+        <p class="muted" style="margin-top:10px;">LINE: set Support LINE in settings above (ID or link). It shows on the support page for Asians in Asia.</p>
+      </div>`;
     sendHtml(ctx.res,200,adminPage({title:'Settings',staff:session,csrf:session.csrf,body}));
+  });
+
+  router.post('/admin/telegram/setup', async (ctx) => {
+    const session = requireStaff(ctx); if (!session) return;
+    const form = parseForm(await readBody(ctx.req, 16*1024));
+    if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/settings?err=CSRF+check+failed');
+    const base = (process.env.BASE_URL || '').replace(/\/+$/,'') || ('https://' + (ctx.req.headers.host||''));
+    const wh = await telegram.setWebhook(base);
+    const cmds = await telegram.registerCommands();
+    const msg = 'Webhook: ' + (wh.ok ? 'ok' : (wh.reason||'failed')) + ' | Commands: ' + (cmds.ok ? 'ok' : (cmds.reason||'failed'));
+    redirect(ctx.res, '/admin/settings?ok=' + encodeURIComponent(msg));
   });
 
   router.post('/admin/settings', async (ctx) => {
