@@ -1,6 +1,5 @@
-﻿'use strict';
+'use strict';
 
-const { DatabaseSync } = require('node:sqlite');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -9,16 +8,80 @@ const ROOT = path.join(__dirname, '..');
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
 const GIFT_DIR = path.join(DATA_DIR, 'gifts');
 
-fs.mkdirSync(DATA_DIR, { recursive: true });
-fs.mkdirSync(GIFT_DIR, { recursive: true });
+let _db = null;
+let _mode = 'node';
 
-const db = new DatabaseSync(path.join(DATA_DIR, 'app.db'));
-db.exec('PRAGMA journal_mode = WAL;');
-db.exec('PRAGMA foreign_keys = ON;');
-// Wait rather than fail when a script and the running server write together.
-db.exec('PRAGMA busy_timeout = 5000;');
+function wrapNodeDb(nodeDb) {
+  return {
+    _mode: 'node',
+    exec(sql) { nodeDb.exec(sql); },
+    prepare(sql) {
+      const stmt = nodeDb.prepare(sql);
+      return {
+        get(...args) { return stmt.get(...args); },
+        all(...args) { return stmt.all(...args); },
+        run(...args) { return stmt.run(...args); }
+      };
+    }
+  };
+}
 
-db.exec(`
+function wrapD1(d1) {
+  const wrapStmt = (stmt) => ({
+    async get(...args) { return await stmt.bind(...args).first(); },
+    async all(...args) { const r = await stmt.bind(...args).all(); return (r && r.results) || []; },
+    async run(...args) { return await stmt.bind(...args).run(); }
+  });
+  return {
+    _mode: 'd1',
+    async exec(sql) { await d1.exec(sql); },
+    prepare(sql) { return wrapStmt(d1.prepare(sql)); }
+  };
+}
+
+function initNodeDb() {
+  if (_db) return _db;
+  const { DatabaseSync } = require('node:sqlite');
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.mkdirSync(GIFT_DIR, { recursive: true });
+  const nodeDb = new DatabaseSync(path.join(DATA_DIR, 'app.db'));
+  nodeDb.exec('PRAGMA journal_mode = WAL;');
+  nodeDb.exec('PRAGMA foreign_keys = ON;');
+  nodeDb.exec('PRAGMA busy_timeout = 5000;');
+  _db = wrapNodeDb(nodeDb);
+  _mode = 'node';
+  return _db;
+}
+
+function initD1(d1) {
+  _db = wrapD1(d1);
+  _mode = 'd1';
+  return _db;
+}
+
+function getDb() {
+  if (_db) return _db;
+  return initNodeDb();
+}
+
+function isD1() { return _mode === 'd1'; }
+
+const db = new Proxy({}, {
+  get(_, prop) {
+    const real = getDb();
+    const v = real[prop];
+    if (typeof v === 'function') return v.bind(real);
+    return v;
+  }
+});
+
+
+
+// --- schema (node local only; D1 uses schema.sql) ---
+function initSchema() {
+  if (_mode === 'd1') return;
+  const d = getDb();
+  d.exec(`
 CREATE TABLE IF NOT EXISTS staff (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   email         TEXT NOT NULL UNIQUE,
@@ -28,7 +91,6 @@ CREATE TABLE IF NOT EXISTS staff (
   last_login    TEXT,
   created_at    TEXT NOT NULL
 );
-
 CREATE TABLE IF NOT EXISTS sessions (
   id         TEXT PRIMARY KEY,
   staff_id   INTEGER NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
@@ -38,14 +100,12 @@ CREATE TABLE IF NOT EXISTS sessions (
   ua         TEXT,
   created_at TEXT NOT NULL
 );
-
 CREATE TABLE IF NOT EXISTS login_attempts (
   id  INTEGER PRIMARY KEY AUTOINCREMENT,
   key TEXT NOT NULL,
   ts  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_login_attempts ON login_attempts(key, ts);
-
 CREATE TABLE IF NOT EXISTS destinations (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
   country_code TEXT NOT NULL UNIQUE,
@@ -53,7 +113,6 @@ CREATE TABLE IF NOT EXISTS destinations (
   eligible     INTEGER NOT NULL DEFAULT 1,
   sort_order   INTEGER NOT NULL DEFAULT 0
 );
-
 CREATE TABLE IF NOT EXISTS destination_translations (
   id             INTEGER PRIMARY KEY AUTOINCREMENT,
   destination_id INTEGER NOT NULL REFERENCES destinations(id) ON DELETE CASCADE,
@@ -63,7 +122,6 @@ CREATE TABLE IF NOT EXISTS destination_translations (
   cities         TEXT NOT NULL DEFAULT '',
   UNIQUE (destination_id, locale)
 );
-
 CREATE TABLE IF NOT EXISTS claims (
   id             INTEGER PRIMARY KEY AUTOINCREMENT,
   ref            TEXT NOT NULL UNIQUE,
@@ -84,7 +142,6 @@ CREATE TABLE IF NOT EXISTS claims (
   created_by     INTEGER REFERENCES staff(id)
 );
 CREATE INDEX IF NOT EXISTS idx_claims_status ON claims(status);
-
 CREATE TABLE IF NOT EXISTS claim_events (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   claim_id   INTEGER NOT NULL REFERENCES claims(id) ON DELETE CASCADE,
@@ -92,7 +149,6 @@ CREATE TABLE IF NOT EXISTS claim_events (
   note       TEXT,
   created_at TEXT NOT NULL
 );
-
 CREATE TABLE IF NOT EXISTS support_messages (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   name       TEXT,
@@ -101,7 +157,6 @@ CREATE TABLE IF NOT EXISTS support_messages (
   locale     TEXT,
   created_at TEXT NOT NULL
 );
-
 CREATE TABLE IF NOT EXISTS translations (
   id     INTEGER PRIMARY KEY AUTOINCREMENT,
   locale TEXT NOT NULL,
@@ -109,7 +164,6 @@ CREATE TABLE IF NOT EXISTS translations (
   value  TEXT NOT NULL,
   UNIQUE (locale, key)
 );
-
 CREATE TABLE IF NOT EXISTS audit_log (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   staff_id   INTEGER,
@@ -120,106 +174,81 @@ CREATE TABLE IF NOT EXISTS audit_log (
   ip         TEXT,
   created_at TEXT NOT NULL
 );
-
+CREATE INDEX IF NOT EXISTS idx_audit_at ON audit_log(created_at DESC);
 CREATE TABLE IF NOT EXISTS settings (
-  key   TEXT PRIMARY KEY,
-  value TEXT
+  key        TEXT PRIMARY KEY,
+  value      TEXT NOT NULL,
+  updated_at TEXT NOT NULL
 );
-
-/*
- * Visitor pings: one row per page view worth reporting.
- * Kept deliberately small and boring â€” who asked for what page, from
- * roughly where. No fingerprinting, no cross-site identifiers.
- */
-CREATE TABLE IF NOT EXISTS visits (
-  id           INTEGER PRIMARY KEY AUTOINCREMENT,
-  visitor_id   TEXT,
-  ip           TEXT,
-  country_code TEXT,
-  country_name TEXT,
-  flag         TEXT,
-  city         TEXT,
-  region       TEXT,
-  timezone     TEXT,
-  path         TEXT,
-  referrer     TEXT,
-  user_agent   TEXT,
-  locale       TEXT,
-  created_at   TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_visits_created ON visits(created_at);
-CREATE INDEX IF NOT EXISTS idx_visits_visitor ON visits(visitor_id);
 `);
 
-/* ------------------------------------------------------------------ *
- * Migrations â€” additive only, safe to run on every boot
- * ------------------------------------------------------------------ */
-
-function hasColumn(table, column) {
-  return db
-    .prepare(`PRAGMA table_info(${table})`)
-    .all()
-    .some((c) => c.name === column);
-}
-
-function addColumn(table, column, definition) {
-  if (hasColumn(table, column)) return;
-  db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
-}
-
-// Support conversations gained a channel, a reply direction and a handler
-// for the person on the other end (a phone number, a LINE id, an email).
-addColumn('support_messages', 'channel', "TEXT NOT NULL DEFAULT 'web'");
-addColumn('support_messages', 'handle', 'TEXT');
-addColumn('support_messages', 'direction', "TEXT NOT NULL DEFAULT 'in'");
-addColumn('support_messages', 'staff_id', 'INTEGER');
-addColumn('support_messages', 'status', "TEXT NOT NULL DEFAULT 'new'");
-
-// Families can now give an email address, and can opt out of bulk email.
-addColumn('claims', 'email', 'TEXT');
-addColumn('claims', 'email_optout', 'INTEGER NOT NULL DEFAULT 0');
-addColumn('claims', 'optout_token', 'TEXT');
-// Package / delivery tracking (admin-set). Optional carrier link is shown to the family.
-addColumn('claims', 'tracking_number', 'TEXT');
-addColumn('claims', 'tracking_carrier', 'TEXT');
-addColumn('claims', 'tracking_url', 'TEXT');
-addColumn('claims', 'tracking_status', 'TEXT');
-addColumn('claims', 'tracking_note', 'TEXT');
-addColumn('claims', 'gift_preference', 'TEXT');
-
-// Every claim needs an opt-out token, including ones created before this
-// column existed. Without it the "stop emailing me" link cannot work.
-{
-  const missing = db.prepare('SELECT id FROM claims WHERE optout_token IS NULL').all();
-  if (missing.length) {
-    const update = db.prepare('UPDATE claims SET optout_token = ? WHERE id = ?');
-    for (const row of missing) {
-      update.run(crypto.randomBytes(18).toString('base64url'), row.id);
-    }
-  }
-}
-
-// What we sent, to whom, and what the provider said. Kept even when email
-// is switched off, so nothing is ever silently "sent".
-db.exec(`
-CREATE TABLE IF NOT EXISTS emails (
+  // additive migrations (node only; D1 schema.sql already includes)
+  const cols = (table) => new Set(d.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+  const addColumn = (table, col, def) => { if (!cols(table).has(col)) d.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`); };
+  addColumn('support_messages', 'channel', "TEXT NOT NULL DEFAULT 'web'");
+  addColumn('support_messages', 'handle', 'TEXT');
+  addColumn('support_messages', 'direction', "TEXT NOT NULL DEFAULT 'in'");
+  addColumn('support_messages', 'staff_id', 'INTEGER');
+  addColumn('support_messages', 'status', "TEXT NOT NULL DEFAULT 'new'");
+  addColumn('claims', 'email', 'TEXT');
+  addColumn('claims', 'email_optout', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn('claims', 'optout_token', 'TEXT');
+  addColumn('claims', 'tracking_number', 'TEXT');
+  addColumn('claims', 'tracking_carrier', 'TEXT');
+  addColumn('claims', 'tracking_url', 'TEXT');
+  addColumn('claims', 'tracking_status', 'TEXT');
+  addColumn('claims', 'tracking_note', 'TEXT');
+  addColumn('claims', 'gift_preference', 'TEXT');
+  for (const sql of [
+`CREATE TABLE IF NOT EXISTS emails (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
-  claim_id   INTEGER,
+  claim_id   INTEGER REFERENCES claims(id),
+  kind       TEXT NOT NULL DEFAULT 'direct',
+  to_name    TEXT,
   to_email   TEXT NOT NULL,
   subject    TEXT NOT NULL,
-  body       TEXT,
-  provider   TEXT,
-  status     TEXT NOT NULL DEFAULT 'queued',
+  body       TEXT NOT NULL,
+  status     TEXT NOT NULL DEFAULT 'pending',
   error      TEXT,
-  segment    TEXT,
-  staff_id   INTEGER,
+  provider   TEXT,
+  staff_id   INTEGER REFERENCES staff(id),
   created_at TEXT NOT NULL,
   sent_at    TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_emails_created ON emails(created_at);
-CREATE INDEX IF NOT EXISTS idx_emails_claim ON emails(claim_id);
-`);
+)`,
+`CREATE INDEX IF NOT EXISTS idx_emails_created ON emails(created_at DESC)`,
+`CREATE INDEX IF NOT EXISTS idx_emails_to ON emails(to_email)`,
+`CREATE TABLE IF NOT EXISTS visits (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  at         TEXT NOT NULL,
+  ip         TEXT,
+  cf_country TEXT,
+  cf_city    TEXT,
+  cf_region  TEXT,
+  country    TEXT,
+  region     TEXT,
+  city       TEXT,
+  timezone   TEXT,
+  path       TEXT,
+  referrer   TEXT,
+  ua         TEXT,
+  locale     TEXT,
+  visitor_id TEXT,
+  name       TEXT
+)`,
+`CREATE INDEX IF NOT EXISTS idx_visits_at ON visits(at DESC)`,
+`CREATE INDEX IF NOT EXISTS idx_visits_ip ON visits(ip)`
+  ]) { try { d.exec(sql); } catch {} }
+  // fill optout tokens
+  try {
+    const missing = d.prepare('SELECT id FROM claims WHERE optout_token IS NULL').all();
+    if (missing.length) {
+      for (const row of missing) d.prepare('UPDATE claims SET optout_token = ? WHERE id = ?').run(crypto.randomBytes(18).toString('base64url'), row.id);
+    }
+  } catch {}
+}
 
+initNodeDb();
+initSchema();
 /* ------------------------------------------------------------------ *
  * Helpers
  * ------------------------------------------------------------------ */
