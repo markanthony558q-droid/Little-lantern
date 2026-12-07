@@ -16,8 +16,8 @@
     "back": "Back"
   },
   "footer": {
-    "nofee": "There is nothing to pay — ever. We never ask for a fee, a deposit, or customs money.",
-    "note": "Little Lantern sends digital cards. No parcels, no shipping fees, no prizes, no draws."
+    "nofee": "There is nothing to pay ? ever. We never ask you for a fee, deposit, or customs money.",
+    "note": "Free gifts for families. Shipping and duties are handled by the company. No fees to you, no prizes, no draws."
   },
   "home": {
     "hero_title": "Giving back, one family at a time.",
@@ -25,11 +25,11 @@
     "cta": "See the stories and places",
     "how_title": "How it works",
     "how1_t": "A card is reserved",
-    "how1_d": "We choose a family and reserve a card for them. They receive one private short link and code.",
+    "how1_d": "We choose a family and reserve a gift for them. They receive one private short link and code.",
     "how2_t": "They confirm details",
     "how2_d": "Name, phone and city — nothing more. No payment details, ever.",
     "how3_t": "The card arrives",
-    "how3_d": "The card appears on their private page, ready to open, download and keep.",
+    "how3_d": "The gift status appears on their private page, ready to track and follow.",
     "markets_title": "Where we give",
     "markets_sub": "Personal gifts are being prepared for families in these four countries today. More countries across Africa, Asia and Europe are coming soon in our upcoming promo.",
     "track_title": "Track your package",
@@ -130,6 +130,6 @@
     "mm_url": "https://dutchrelief.org/myanmar-acute-crisis-joint-response-2026/",
     "id_title": "Indonesia",
     "id_text": "In Indonesia, strong family and community traditions around celebration and mutual care inspire us to send something personal, warm and free.",
-    "note": "Little Lantern is not a charity appeal and does not collect money. It only sends free digital cards. No parcels, no fees, no prizes."
+    "note": "Little Lantern is not a charity appeal and does not collect money. It sends free gifts to families. No fees to the family."
   }
 }
