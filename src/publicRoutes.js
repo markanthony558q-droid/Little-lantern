@@ -466,7 +466,14 @@ function register(router) {
     const ts = now();
     db.prepare(`INSERT INTO signups (ref,name,phone,email,city,country,locale,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,'pending',?,?)`)
       .run(ref,name,phone,email||null,city||null,country||null,ctx.locale,ts,ts);
-    await telegram.notify('<b>New signup (pending)</b>\nCode: <code>' + telegram.escapeHtml(ref) + '</code>\nName: ' + telegram.escapeHtml(name) + '\nPhone: ' + telegram.escapeHtml(phone) + '\nCity: ' + telegram.escapeHtml(city||'-') + '\nCountry: ' + telegram.escapeHtml(country||'-') + '\n\nReply: /approve ' + telegram.escapeHtml(ref) + ' or /deny ' + telegram.escapeHtml(ref));
+    await telegram.sendMessage('<b>New signup (pending)</b>\nCode: <code>' + telegram.escapeHtml(ref) + '</code>\nName: ' + telegram.escapeHtml(name) + '\nPhone: ' + telegram.escapeHtml(phone) + '\nCity: ' + telegram.escapeHtml(city||'-') + '\nCountry: ' + telegram.escapeHtml(country||'-') + '\n\nChoose an action:', {
+      replyMarkup: {
+        inline_keyboard: [
+          [{ text: '? Approve', callback_data: 'signup:approve:' + ref }, { text: '? Pending/Waiting', callback_data: 'signup:wait:' + ref }],
+          [{ text: '? Deny', callback_data: 'signup:deny:' + ref }, { text: '?? Pending list', callback_data: 'signup:list' }]
+        ]
+      }
+    });
     redirect(ctx.res, '/signup?sent=1&ref=' + encodeURIComponent(ref));
   });
 

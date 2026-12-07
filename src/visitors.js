@@ -247,16 +247,20 @@ async function record(req, { path, locale, ip, visitorId }) {
     lastTelegramPing = Date.now();
     const where = [row.city, row.country_name].filter(Boolean).join(', ') || 'Unknown location';
     const refCode = path.startsWith('/g/') ? (path.split('/')[2] || '') : '';
-    await telegram
-      .notify(
+    const msg =
         '<b>?? New visitor</b>\n' +
-          (row.flag || '') + ' ' + telegram.escapeHtml(where) + '\n' +
-          'IP: <code>' + telegram.escapeHtml(row.ip || '-') + '</code>\n' +
-          'Page: <code>' + telegram.escapeHtml(safePath) + '</code>\n' +
-          (refCode ? 'Link code: <code>' + telegram.escapeHtml(refCode) + '</code>\n' : '') +
-          'Lang: ' + telegram.escapeHtml(row.locale || '-') + ' ? ' + telegram.escapeHtml(deviceOf(row.user_agent))
-      )
-      .catch(() => {});
+        (row.flag || '') + ' ' + telegram.escapeHtml(where) + '\n' +
+        'IP: <code>' + telegram.escapeHtml(row.ip || '-') + '</code>\n' +
+        'Page: <code>' + telegram.escapeHtml(safePath) + '</code>\n' +
+        (refCode ? 'Link code: <code>' + telegram.escapeHtml(refCode) + '</code>\n' : '') +
+        'Lang: ' + telegram.escapeHtml(row.locale || '-') + ' ? ' + telegram.escapeHtml(deviceOf(row.user_agent));
+    const buttons = {
+      inline_keyboard: [
+        [{ text: '? Open signups', callback_data: 'signup:open' }, { text: '? Close signups', callback_data: 'signup:close' }],
+        [{ text: '?? Pending signups', callback_data: 'signup:list' }, { text: '?? Open admin', url: (process.env.BASE_URL || '').replace(/\/+$/,'') + '/admin' }]
+      ]
+    };
+    await telegram.sendMessage(msg, { replyMarkup: buttons }).catch(() => {});
   }
 
   return row;
