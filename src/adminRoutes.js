@@ -1507,6 +1507,47 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
     sun: 'Sunday'
   };
 
+  router.get('/admin/settings', (ctx) => {
+    const session = requireStaff(ctx); if (!session) return;
+    const keys = ['site_name','campaign','support_whatsapp','support_line','support_telegram','support_email','signups_open','visitor_pings'];
+    const vals = {};
+    for (const k of keys) { const row = db.prepare('SELECT value FROM settings WHERE key=?').get(k); vals[k]=row?row.value:''; }
+    if(vals.site_name==='') vals.site_name = process.env.SITE_NAME||'Little Lantern';
+    if(vals.campaign==='') vals.campaign = process.env.CAMPAIGN||'Chinese New Year 2027';
+    if(vals.support_whatsapp==='') vals.support_whatsapp = process.env.SUPPORT_WHATSAPP||'';
+    if(vals.support_line==='') vals.support_line = process.env.SUPPORT_LINE||'';
+    if(vals.support_telegram==='') vals.support_telegram = process.env.SUPPORT_TELEGRAM||'';
+    if(vals.support_email==='') vals.support_email = process.env.SUPPORT_EMAIL||'';
+    if(vals.signups_open==='') vals.signups_open = '1';
+    if(vals.visitor_pings==='') vals.visitor_pings = process.env.VISITOR_PINGS||'1';
+    const body = `
+      <h1>Site settings</h1>
+      <p class="muted">Free settings you can change from admin.</p>
+      <form method="post" action="/admin/settings" class="panel">
+        <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
+        <label>Site name</label><input name="site_name" value="${esc(vals.site_name)}">
+        <label>Campaign</label><input name="campaign" value="${esc(vals.campaign)}">
+        <label>Support WhatsApp number</label><input name="support_whatsapp" value="${esc(vals.support_whatsapp)}">
+        <label>Support LINE</label><input name="support_line" value="${esc(vals.support_line)}">
+        <label>Support Telegram</label><input name="support_telegram" value="${esc(vals.support_telegram)}">
+        <label>Support email</label><input name="support_email" value="${esc(vals.support_email)}">
+        <label>Signups open</label><select name="signups_open"><option value="1" ${vals.signups_open!=='0'?'selected':''}>Open</option><option value="0" ${vals.signups_open==='0'?'selected':''}>Closed</option></select>
+        <label>Visitor pings</label><select name="visitor_pings"><option value="1" ${vals.visitor_pings!=='0'?'selected':''}>On</option><option value="0" ${vals.visitor_pings==='0'?'selected':''}>Off</option></select>
+        <div class="form-actions"><button class="btn" type="submit">Save settings</button></div>
+      </form>`;
+    sendHtml(ctx.res,200,adminPage({title:'Settings',staff:session,csrf:session.csrf,body}));
+  });
+
+  router.post('/admin/settings', async (ctx) => {
+    const session = requireStaff(ctx); if (!session) return;
+    const form = parseForm(await readBody(ctx.req, 32*1024));
+    if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/settings?err=CSRF+check+failed');
+    for (const k of ['site_name','campaign','support_whatsapp','support_line','support_telegram','support_email','signups_open','visitor_pings']){
+      db.prepare("INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(k, String(form[k]||'').trim());
+    }
+    redirect(ctx.res, '/admin/settings?ok=Saved');
+  });
+
   router.get('/admin/hours', (ctx) => {
     const session = requireStaff(ctx);
     if (!session) return;

@@ -149,6 +149,7 @@ function adminLayout({ title, staff, csrf, body }) {
     <a href="/admin/visits">Visitors</a>
     <a href="/admin/email">Email</a>
     <a href="/admin/hours">Hours</a>
+    <a href="/admin/settings">Settings</a>
     <a href="/admin/audit">Audit</a>
     <span class="spacer"></span>
     <span class="who">${esc(staff.email)} · ${esc(staff.role)}</span>

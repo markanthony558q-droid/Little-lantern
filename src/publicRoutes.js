@@ -275,7 +275,8 @@ function register(router) {
 
     const channels = [];
 
-    const waNumber = process.env.SUPPORT_WHATSAPP;
+    const setting = (k,env)=>{ try { const r=db.prepare('SELECT value FROM settings WHERE key=?').get(k); return (r&&r.value)||process.env[env]||''; } catch { return process.env[env]||''; } };
+    const waNumber = setting('support_whatsapp','SUPPORT_WHATSAPP');
     if (waNumber) {
       channels.push({
         key: 'whatsapp',
@@ -289,7 +290,7 @@ function register(router) {
       });
     }
 
-    const lineId = process.env.SUPPORT_LINE;
+    const lineId = setting('support_line','SUPPORT_LINE');
     if (lineId) {
       const href = /^https?:\/\//i.test(lineId)
         ? lineId
@@ -303,8 +304,9 @@ function register(router) {
       });
     }
 
-    if (process.env.SUPPORT_TELEGRAM) {
-      const handle = String(process.env.SUPPORT_TELEGRAM).replace(/^@/, '');
+    const tg = setting('support_telegram','SUPPORT_TELEGRAM');
+    if (tg) {
+      const handle = String(tg).replace(/^@/, '');
       channels.push({
         key: 'telegram',
         label: t(locale, 'support.telegram'),
@@ -314,12 +316,13 @@ function register(router) {
       });
     }
 
-    if (process.env.SUPPORT_EMAIL) {
+    const supportEmail = setting('support_email','SUPPORT_EMAIL');
+    if (supportEmail) {
       channels.push({
         key: 'email',
         label: t(locale, 'support.email'),
-        value: process.env.SUPPORT_EMAIL,
-        href: `mailto:${process.env.SUPPORT_EMAIL}`,
+        value: supportEmail,
+        href: `mailto:${supportEmail}`,
         cls: 'btn-ghost'
       });
     }
@@ -547,9 +550,36 @@ function register(router) {
   <div class="grid">${steps}</div>
   ${gift}
 
-  <div class="notice"><strong>There is nothing to pay ? ever.</strong> We will never ask for fees, deposit, or customs money.</div>
+  <div class="panel">
+    <h2>Delivery identification</h2>
+    <p class="muted">If you are approved/qualified, submit your preferred means of identification. We use it only to confirm delivery.</p>
+    <form method="post" action="/my/id">
+      <label for="id_type">Preferred ID type</label>
+      <select id="id_type" name="id_type">
+        ${['','National ID','Passport','Driver\'s license','Voter card','Other'].map(v=>'<option value="'+esc(v)+'"'+(String(row.id_type||'')===v?' selected':'')+'>'+(v||'Select')+'</option>').join('')}
+      </select>
+      <label for="id_value">ID number / details</label>
+      <input id="id_value" name="id_value" type="text" maxlength="120" value="${esc(row.id_value||'')}" placeholder="Enter ID number">
+      <div class="form-actions"><button class="btn" type="submit">Save identification</button></div>
+    </form>
+  </div>
+  <div class="notice"><strong>Important:</strong> Come back and log in to check if you are approved and qualified. If approved, submit your preferred means of identification here so we can confirm delivery. <br><strong>There is nothing to pay ? ever.</strong></div>
 </div></section>`;
     sendHtml(ctx.res, 200, layout({ locale: ctx.locale, t: ctx.t, body, langLinks: ctx.langLinks, active: 'signup' }));
+  });
+
+  router.post('/my/id', async (ctx) => {
+    const raw = (ctx.cookies && ctx.cookies.ll_user) || '';
+    let ref=''; let key='';
+    try { const s2 = Buffer.from(raw, 'base64url').toString('utf8'); const parts=s2.split(':'); ref=parts[0]||''; key=parts[1]||''; } catch {}
+    const row = ref ? db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) : null;
+    const ok = row && ((row.password_hash && key === String(row.password_hash).slice(0,16)) || (!row.password_hash && key === String(row.phone||'')));
+    if (!ok) return redirect(ctx.res, '/signup/login');
+    const form = parseForm(await readBody(ctx.req, 16*1024));
+    const idType = String(form.id_type||'').trim().slice(0,60);
+    const idValue = String(form.id_value||'').trim().slice(0,120);
+    db.prepare('UPDATE signups SET id_type=?, id_value=?, updated_at=? WHERE id=?').run(idType||null, idValue||null, now(), row.id);
+    redirect(ctx.res, '/my?saved=1');
   });
 
   router.get('/my/gift', (ctx) => {
