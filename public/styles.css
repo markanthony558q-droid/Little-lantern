@@ -553,3 +553,4 @@ label.check input { width: auto; }
 .hero-badge{background:rgba(255,250,242,.14);border:1px solid rgba(255,255,255,.22);color:#fff7ea;padding:8px 12px;border-radius:999px;font-size:.82rem;backdrop-filter:blur(2px)}
 .about-band{background:linear-gradient(180deg,#fffaf2,#f8efdf);border-top:1px solid #eadcc5;border-bottom:1px solid #eadcc5}
 .mini-cta{display:inline-flex;align-items:center;gap:8px;font-weight:700}
+.brand-logo{border-radius:10px;flex:0 0 38px;box-shadow:0 4px 10px rgba(35,18,10,.12)}

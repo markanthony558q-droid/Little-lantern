@@ -42,12 +42,10 @@ function header({ locale, t, langLinks, active }) {
   return `
 <header class="site-header">
   <div class="wrap">
-    <a class="brand" href="/"><span class="mark" aria-hidden="true">🏮</span><span>${esc(SITE_NAME)}</span></a>
+    <a class="brand" href="/"><img src="/assets/logo.svg" alt="" class="brand-logo" width="38" height="38"><span>${esc(SITE_NAME)}</span></a>
     <nav class="nav">
       ${link('home', '/')}
       ${link('destinations', '/destinations')}
-      <a href="/signup"${active === 'signup' ? ' aria-current="page"' : ''}>Sign up</a>
-      <a href="/signup/login">Log in</a>
       ${link('support', '/support')}
     </nav>
     ${langSwitcher(langLinks, locale)}

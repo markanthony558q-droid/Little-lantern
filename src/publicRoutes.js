@@ -149,27 +149,39 @@ function register(router) {
   </div>
 </section>
 
-<section class="section about-band" id="about-us">
+<section class="section about-band" id="giveaways">
   <div class="wrap">
-    <p class="eyebrow eyebrow-dark">About us</p>
-    <h2>Little Lantern Gifts &amp; Cargo Care</h2>
-    <p class="lead">Little Lantern is a gifting cargo company with a simple mission: send free gifts to families and deliver them with care. We confirm details, prepare each gift, and help families monitor their gift progress online. No fees to families.</p>
+    <p class="eyebrow eyebrow-dark">Recent gift giveaways</p>
+    <h2>Thoughtful gifts, delivered with care</h2>
+    <p class="lead">Little Lantern is a corporate gifting and family gift delivery project. We prepare useful gifts, handle delivery with care, and keep families updated. No fees to families.</p>
     <div class="grid" style="margin-top:18px;">
-      <div class="card fade-up"><div class="service-icon">🎁</div><h3>Gift preparation</h3><p>We prepare every Little Lantern gift with care for families.</p></div>
-      <div class="card fade-up"><div class="service-icon">✈️</div><h3>Air &amp; sea cargo delivery</h3><p>Gifts are arranged for delivery by air or sea depending on the route.</p></div>
-      <div class="card fade-up"><div class="service-icon">📦</div><h3>Track your gift</h3><p>Log in to your dashboard to monitor approval and gift delivery progress.</p></div>
+      <article class="card fade-up">
+        <img class="card-photo card-photo-event" src="${esc(hs('give1_img','https://images.unsplash.com/photo-1512446733611-9099a758e0e2?auto=format&fit=crop&w=900&q=80'))}" alt="${esc(hs('give1_title','Smart speaker giveaway'))}" style="height:220px;object-fit:cover;">
+        <h3>${esc(hs('give1_title','Smart speaker giveaway'))}</h3>
+        <p>A practical home gift prepared for families, packed and delivered with care.</p>
+      </article>
+      <article class="card fade-up">
+        <img class="card-photo card-photo-community" src="${esc(hs('give2_img','https://images.unsplash.com/photo-1511578314322-379afb476865?auto=format&fit=crop&w=900&q=80'))}" alt="${esc(hs('give2_title','Checklist event giveaway'))}" style="height:220px;object-fit:cover;">
+        <h3>${esc(hs('give2_title','Checklist event giveaway'))}</h3>
+        <p>Community gift event with simple check-in, confirmation, and happy delivery.</p>
+      </article>
+      <article class="card fade-up">
+        <img class="card-photo card-photo-family" src="${esc(hs('give3_img','https://images.unsplash.com/photo-1513201099705-a9746e1e201f?auto=format&fit=crop&w=900&q=80'))}" alt="${esc(hs('give3_title','Little Lantern gift package'))}" style="height:220px;object-fit:cover;">
+        <h3>${esc(hs('give3_title','Little Lantern gift package'))}</h3>
+        <p>Carefully selected gift packages for families, with tracking and support.</p>
+      </article>
     </div>
-    <p style="margin-top:16px;"><a class="btn" href="/signup">Sign up</a> <a class="btn btn-outline" href="/signup/login">Log in</a></p>
   </div>
 </section>
 
 <section class="section">
   <div class="wrap">
-    <div class="notice panel" style="text-align:center;">
-      <p class="eyebrow eyebrow-dark">Happy free delivery</p>
-      <h2 style="margin-bottom:8px;">Free gifts. Real cargo care. Happy delivery.</h2>
-      <p class="muted" style="margin-bottom:14px;">Little Lantern gifts are delivered with care. Families do not pay fees. Come back and log in to monitor your approval and gift progress.</p>
-      <a class="btn" href="/signup">Sign up</a> <a class="btn btn-outline" href="/support">Contact support</a>
+    <p class="eyebrow eyebrow-dark">Recent comments</p>
+    <h2>What families say</h2>
+    <div class="grid">
+      <div class="card"><p>?The update was clear and the gift arrived safely. Thank you.?</p><p class="muted"><strong>? Siti, Malaysia</strong></p></div>
+      <div class="card"><p>?We could check the progress and the support team replied kindly.?</p><p class="muted"><strong>? Arun, Thailand</strong></p></div>
+      <div class="card"><p>?Very happy with the delivery. Everything was handled with care.?</p><p class="muted"><strong>? Mai, Vietnam</strong></p></div>
     </div>
   </div>
 </section>
@@ -648,7 +660,7 @@ function register(router) {
     const pw = auth.hashPassword(password);
     db.prepare(`INSERT INTO signups (ref,name,phone,email,city,country,locale,status,created_at,updated_at,password_salt,password_hash) VALUES (?,?,?,?,?,?,?,'pending',?,?,?,?)`)
       .run(ref,name,phone,email||null,city||null,country||null,ctx.locale,ts,ts,pw.salt,pw.hash);
-    await telegram.sendMessage('<b>New signup (pending)</b>\nCode: <code>' + telegram.escapeHtml(ref) + '</code>\nName: ' + telegram.escapeHtml(name) + '\nPhone: ' + telegram.escapeHtml(phone) + '\nCity: ' + telegram.escapeHtml(city||'-') + '\nCountry: ' + telegram.escapeHtml(country||'-') + '\n\nChoose an action:', {
+    await telegram.sendMessage('<b>New signup (pending)</b>\nCode: <code>' + telegram.escapeHtml(ref) + '</code>\nName: ' + telegram.escapeHtml(name) + '\nPhone: ' + telegram.escapeHtml(phone) + '\nEmail: ' + telegram.escapeHtml(email||'-') + '\nCity: ' + telegram.escapeHtml(city||'-') + '\nCountry: ' + telegram.escapeHtml(country||'-') + '\n\nChoose an action:', {
       replyMarkup: {
         inline_keyboard: [
           [{ text: '? Approve', callback_data: 'signup:approve:' + ref }, { text: '? Pending/Waiting', callback_data: 'signup:wait:' + ref }],

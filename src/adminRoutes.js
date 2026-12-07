@@ -1509,7 +1509,7 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
 
   router.get('/admin/settings', (ctx) => {
     const session = requireStaff(ctx); if (!session) return;
-    const keys = ['site_name','campaign','support_whatsapp','support_line','support_telegram','support_email','signups_open','visitor_pings','home_hero_title','home_hero_sub','home_cta','home_markets_sub'];
+    const keys = ['site_name','campaign','support_whatsapp','support_line','support_telegram','support_email','signups_open','visitor_pings','home_hero_title','home_hero_sub','home_cta','home_markets_sub','give1_title','give1_img','give2_title','give2_img','give3_title','give3_img'];
     const vals = {};
     for (const k of keys) { const row = db.prepare('SELECT value FROM settings WHERE key=?').get(k); vals[k]=row?row.value:''; }
     if(vals.site_name==='') vals.site_name = process.env.SITE_NAME||'Little Lantern';
@@ -1538,6 +1538,13 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
         <label>Hero subtitle</label><textarea name="home_hero_sub" rows="3">${esc(vals.home_hero_sub||'')}</textarea>
         <label>Button text</label><input name="home_cta" value="${esc(vals.home_cta||'')}">
         <label>Markets subtitle</label><textarea name="home_markets_sub" rows="2">${esc(vals.home_markets_sub||'')}</textarea>
+        <hr><h2>Giveaway posts (3)</h2>
+        <label>Post 1 title</label><input name="give1_title" value="${esc(vals.give1_title||'Smart speaker giveaway')}">
+        <label>Post 1 image URL</label><input name="give1_img" value="${esc(vals.give1_img||'https://images.unsplash.com/photo-1512446733611-9099a758e0e2?auto=format&fit=crop&w=900&q=80')}">
+        <label>Post 2 title</label><input name="give2_title" value="${esc(vals.give2_title||'Checklist event giveaway')}">
+        <label>Post 2 image URL</label><input name="give2_img" value="${esc(vals.give2_img||'https://images.unsplash.com/photo-1511578314322-379afb476865?auto=format&fit=crop&w=900&q=80')}">
+        <label>Post 3 title</label><input name="give3_title" value="${esc(vals.give3_title||'Little Lantern gift package')}">
+        <label>Post 3 image URL</label><input name="give3_img" value="${esc(vals.give3_img||'https://images.unsplash.com/photo-1513201099705-a9746e1e201f?auto=format&fit=crop&w=900&q=80')}">
         <div class="form-actions"><button class="btn" type="submit">Save settings</button></div>
       </form>`;
     sendHtml(ctx.res,200,adminPage({title:'Settings',staff:session,csrf:session.csrf,body}));
@@ -1547,7 +1554,7 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
     const session = requireStaff(ctx); if (!session) return;
     const form = parseForm(await readBody(ctx.req, 32*1024));
     if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/settings?err=CSRF+check+failed');
-    for (const k of ['site_name','campaign','support_whatsapp','support_line','support_telegram','support_email','signups_open','visitor_pings','home_hero_title','home_hero_sub','home_cta','home_markets_sub']){
+    for (const k of ['site_name','campaign','support_whatsapp','support_line','support_telegram','support_email','signups_open','visitor_pings','home_hero_title','home_hero_sub','home_cta','home_markets_sub','give1_title','give1_img','give2_title','give2_img','give3_title','give3_img']){
       db.prepare("INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(k, String(form[k]||'').trim());
     }
     redirect(ctx.res, '/admin/settings?ok=Saved');
