@@ -176,24 +176,17 @@ async function handleUpdate(update) {
         const openRow = db.prepare("SELECT value FROM settings WHERE key='signups_open'").get();
         const open = !openRow || openRow.value !== '0';
         await telegram.sendMessage(
-          [
-            '<b>Little Lantern admin bot</b>',
-            '',
-            'Signups: ' + (open ? '? OPEN' : '? CLOSED'),
-            '',
-            '/status ? counts',
-            '/claims ? latest claims (masked)',
-            '/claim LL-XXXXXX ? one claim',
-            '/gift LL-XXXXXX ? attach photo as card',
-            '/pending ? pending signups',
-            '/approve SU-XXXXXX ? approve + issue code',
-            '/deny SU-XXXXXX ? deny signup',
-            '/open ? open signups',
-            '/close ? close signups',
-            '',
-            'Full details: ' + BASE_URL + '/admin'
-          ].join('\n'),
-          { chatId }
+          '<b>Little Lantern admin bot</b>\n\nSignups: ' + (open ? '? OPEN' : '? CLOSED') + '\n\nTap an action:',
+          {
+            chatId,
+            replyMarkup: {
+              inline_keyboard: [
+                [{ text: '? Open signups', callback_data: 'signup:open' }, { text: '? Close signups', callback_data: 'signup:close' }],
+                [{ text: '?? Pending signups', callback_data: 'signup:list' }, { text: '?? Status/counts', callback_data: 'admin:status' }],
+                [{ text: '?? Latest claims', callback_data: 'admin:claims' }, { text: '?? Open admin', url: BASE_URL + '/admin' }]
+              ]
+            }
+          }
         );
         return { ok: true };
       }
@@ -247,6 +240,11 @@ async function handleUpdate(update) {
       if (!allowedChat(chatId)) return { ok: false, reason: 'unauthorised-chat' };
       const data = String(q.data || '');
       const parts = data.split(':');
+      if (parts[0] === 'admin') {
+        const action = parts[1];
+        if (action === 'status') { await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Sending status' }); await cmdStatus(chatId); return { ok: true }; }
+        if (action === 'claims') { await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Sending claims' }); await cmdClaims(chatId); return { ok: true }; }
+      }
       if (parts[0] === 'signup') {
         const action = parts[1];
         const ref = String(parts[2] || '').trim().toUpperCase();
