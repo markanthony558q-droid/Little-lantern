@@ -218,9 +218,9 @@ function register(router) {
     <p class="eyebrow eyebrow-dark">Recent comments</p>
     <h2>What families say</h2>
     <div class="grid">
-      <div class="card"><p>?The update was clear and the gift arrived safely. Thank you.?</p><p class="muted"><strong>? Siti, Malaysia</strong></p></div>
-      <div class="card"><p>?We could check the progress and the support team replied kindly.?</p><p class="muted"><strong>? Arun, Thailand</strong></p></div>
-      <div class="card"><p>?Very happy with the delivery. Everything was handled with care.?</p><p class="muted"><strong>? Mai, Vietnam</strong></p></div>
+      <div class="card"><p>"The update was clear and the gift arrived safely. Thank you."</p><p class="muted"><strong>Siti, Malaysia</strong></p></div>
+      <div class="card"><p>"We could check the progress and the support team replied kindly."</p><p class="muted"><strong>Arun, Thailand</strong></p></div>
+      <div class="card"><p>"Very happy with the delivery. Everything was handled with care."</p><p class="muted"><strong>Mai, Vietnam</strong></p></div>
     </div>
   </div>
 </section>
