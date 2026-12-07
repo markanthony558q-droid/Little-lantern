@@ -333,6 +333,8 @@ ensureAdmin();
 auth.purgeExpiredSessions(db);
 visitors.purgeOld();
 
+telegram.registerCommands().catch(()=>{});
+
 const server = http.createServer((req, res) => {
   handle(req, res).catch((err) => {
     console.error('[server] unhandled error:', err);

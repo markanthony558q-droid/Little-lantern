@@ -73,10 +73,30 @@ async function downloadFile(filePath) {
   return Buffer.from(arrayBuffer);
 }
 
+async function registerCommands() {
+  if (!isConfigured()) return { ok: false, reason: 'not-configured' };
+  try {
+    await api('setMyCommands', { commands: [
+      {command:'menu', description:'Show menu buttons'},
+      {command:'status', description:'Show counts'},
+      {command:'pending', description:'Pending signups'},
+      {command:'open', description:'Open signups'},
+      {command:'close', description:'Close signups'},
+      {command:'approve', description:'Approve signup (SU-XXXXXX)'},
+      {command:'deny', description:'Deny signup (SU-XXXXXX)'},
+      {command:'claims', description:'Latest claims'},
+      {command:'claim', description:'One claim (LL-XXXXXX)'},
+      {command:'gift', description:'Attach gift to claim'}
+    ]});
+    return { ok: true };
+  } catch (err) { return { ok: false, reason: err.message }; }
+}
+
 module.exports = {
   isConfigured,
   sendMessage,
   notify,
+  registerCommands,
   getFilePath,
   downloadFile,
   escapeHtml,
