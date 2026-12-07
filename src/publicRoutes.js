@@ -66,11 +66,11 @@ function register(router) {
       .map((d) => {
         const code = String(d.country_code || '').toLowerCase();
         const photos = {
-          th: 'https://images.unsplash.com/photo-1528181304800-259b08848526?auto=format&fit=crop&w=900&q=75',
-          my: 'https://images.unsplash.com/photo-1596422846543-75c6fc197f07?auto=format&fit=crop&w=900&q=75',
-          mm: 'https://images.unsplash.com/photo-1548013146-72479768bada?auto=format&fit=crop&w=900&q=75',
-          id: 'https://images.unsplash.com/photo-1537996194471-e657df975ab4?auto=format&fit=crop&w=900&q=75',
-          vn: 'https://images.unsplash.com/photo-1528127269322-539801943592?auto=format&fit=crop&w=900&q=75'
+          th: '/assets/th.jpg',
+          my: '/assets/my.jpg',
+          mm: '/assets/mm.jpg',
+          id: '/assets/id.jpg',
+          vn: '/assets/vn.jpg'
         };
         const photo = photos[code] || photos.th;
         return `
@@ -305,11 +305,11 @@ function register(router) {
       .map((d) => {
         const code = String(d.country_code || '').toLowerCase();
         const photos = {
-          th: 'https://images.unsplash.com/photo-1528181304800-259b08848526?auto=format&fit=crop&w=900&q=75',
-          my: 'https://images.unsplash.com/photo-1596422846543-75c6fc197f07?auto=format&fit=crop&w=900&q=75',
-          mm: 'https://images.unsplash.com/photo-1548013146-72479768bada?auto=format&fit=crop&w=900&q=75',
-          id: 'https://images.unsplash.com/photo-1537996194471-e657df975ab4?auto=format&fit=crop&w=900&q=75',
-          vn: 'https://images.unsplash.com/photo-1528127269322-539801943592?auto=format&fit=crop&w=900&q=75'
+          th: '/assets/th.jpg',
+          my: '/assets/my.jpg',
+          mm: '/assets/mm.jpg',
+          id: '/assets/id.jpg',
+          vn: '/assets/vn.jpg'
         };
         const photo = photos[code] || photos.th;
         return `
