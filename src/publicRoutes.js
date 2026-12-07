@@ -662,6 +662,7 @@ function register(router) {
   <p class="eyebrow eyebrow-dark">Family dashboard</p>
   <h1>Welcome, ${esc(row.name||'friend')}</h1>
   <p class="lead">Track your signup and gift in one place.</p>
+  ${ctx.query.welcome==='1' ? '<div class="notice"><strong>Welcome! Your account is ready.</strong><p>Your signup code is: <span class="mono" style="font-size:1.1rem;">'+esc(row.ref)+'</span></p><p>Save this code and your password. You can log in anytime to check your dashboard.</p></div>' : ''}
 
   <div class="panel track-panel">
     <div>
@@ -781,7 +782,9 @@ function register(router) {
         ]
       }
     });
-    redirect(ctx.res, '/signup?sent=1&ref=' + encodeURIComponent(ref));
+    const token = Buffer.from(ref + ':' + (pw.hash||'').slice(0,16)).toString('base64url');
+    ctx.res.appendHeader('Set-Cookie', 'll_user=' + token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000');
+    redirect(ctx.res, '/my?welcome=1');
   });
 
   router.post('/support', async (ctx) => {
