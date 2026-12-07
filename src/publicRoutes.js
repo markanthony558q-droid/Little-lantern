@@ -149,11 +149,32 @@ function register(router) {
   </div>
 </section>
 
-<section class="section about-band" id="giveaways">
+<section class="section about-band" id="about-us">
+  <div class="wrap">
+    <p class="eyebrow eyebrow-dark">About LittleLantern</p>
+    <h2>Brighten every moment with LittleLantern</h2>
+    <p class="lead">Brighten every moment with LittleLantern, your trusted gifting and cargo partner. Sign up this December and receive a complimentary gift for you and your family at no cost?our way of welcoming you to a smarter, more thoughtful way to give. Whether you?re celebrating a client, rewarding your team, or surprising someone special, LittleLantern makes gifting easy, memorable, and beautifully delivered.</p>
+
+    <div class="grid" style="margin-top:18px;">
+      <div class="card fade-up"><div class="service-icon">??</div><h3>A Free Gift for You and Your Family</h3><p>Join the LittleLantern community this December and receive a free gift for you and your family at no cost. It?s a simple way to experience the quality, care, and attention we put into every package.</p></div>
+      <div class="card fade-up"><div class="service-icon">?</div><h3>Thoughtful Gifts for Every Occasion</h3><p>From client appreciation and employee recognition to birthdays, farewells, and milestone celebrations, our curated gift options are chosen to leave a lasting impression.</p></div>
+      <div class="card fade-up"><div class="service-icon">??</div><h3>Gifting Backed by Reliable Cargo &amp; Delivery</h3><p>As a dedicated gifting and cargo company, we handle packaging and delivery with care?ensuring your gifts arrive safely, on time, and in perfect condition, near or far.</p></div>
+    </div>
+    <div class="grid" style="margin-top:18px;">
+      <div class="card fade-up"><div class="service-icon">??</div><h3>Luxury Meets Practicality</h3><p>Our selections blend elegance with everyday usefulness. From premium keepsakes and branded items to practical essentials, we offer gifts people will truly value and remember.</p></div>
+      <div class="card fade-up"><div class="service-icon">?</div><h3>Simple, Stress-Free Experience</h3><p>Signing up is quick and easy. Once you?re in, LittleLantern makes it simple to choose, send, and track your gifts?giving you a smooth experience from selection to delivery.</p></div>
+      <div class="card fade-up"><div class="service-icon">??</div><h3>Why Choose LittleLantern?</h3><p>LittleLantern combines the warmth of thoughtful gifting with the reliability of a cargo service you can trust. Every gift is handled with care, and every delivery is made with purpose.</p></div>
+    </div>
+    <div class="notice panel" style="margin-top:18px;text-align:center;">
+      <strong>Sign up with LittleLantern this December and receive your free gift for you and your family at no cost?because every great connection deserves a bright beginning.</strong>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="giveaways">
   <div class="wrap">
     <p class="eyebrow eyebrow-dark">Recent gift giveaways</p>
-    <h2>Thoughtful gifts, delivered with care</h2>
-    <p class="lead">Little Lantern is a corporate gifting and family gift delivery project. We prepare useful gifts, handle delivery with care, and keep families updated. No fees to families.</p>
+    <h2>Recent gift giveaways</h2>
     <div class="grid" style="margin-top:18px;">
       <article class="card fade-up">
         <img class="card-photo card-photo-event" src="${esc(hs('give1_img','https://images.unsplash.com/photo-1512446733611-9099a758e0e2?auto=format&fit=crop&w=900&q=80'))}" alt="${esc(hs('give1_title','Smart speaker giveaway'))}" style="height:220px;object-fit:cover;">
