@@ -411,6 +411,65 @@ function register(router) {
     sendHtml(ctx.res, 200, layout({ locale, t, body, langLinks: ctx.langLinks, active: 'support' }));
   });
 
+    router.get('/signup', (ctx) => {
+    const { locale, t } = ctx;
+    const open = (function(){ try { return (require('./db').getDb().prepare("SELECT value FROM settings WHERE key='signups_open'").get() || {}).value !== '0'; } catch { return true; } })();
+    const sent = ctx.query.sent === '1';
+    const ref = String(ctx.query.ref || '').trim();
+    const body = `
+<section class="section">
+  <div class="wrap">
+    <h1>Sign up for a gift</h1>
+    <p class="lead">Register your family. We confirm details before anything is sent. No fees, ever.</p>
+    ${!open ? '<div class="notice"><strong>Signups are paused right now.</strong> Please check back soon.</div>' : ''}
+    ${sent ? '<div class="notice"><strong>Thank you ? your signup was received.</strong> Your code: <span class="mono">'+esc(ref)+'</span>. Keep it safe. We will confirm by message.</div>' : ''}
+    <div class="panel">
+      <form method="post" action="/signup">
+        <label for="name">Full name</label>
+        <input id="name" name="name" type="text" maxlength="120" required>
+        <label for="phone">Phone / WhatsApp</label>
+        <input id="phone" name="phone" type="text" maxlength="60" required>
+        <label for="email">Email (optional)</label>
+        <input id="email" name="email" type="email" maxlength="200">
+        <label for="city">City</label>
+        <input id="city" name="city" type="text" maxlength="120">
+        <label for="country">Country</label>
+        <select id="country" name="country">
+          <option value="TH">Thailand</option>
+          <option value="MY">Malaysia</option>
+          <option value="MM">Myanmar</option>
+          <option value="ID">Indonesia</option>
+          <option value="VN">Vietnam</option>
+          <option value="OTHER">Other</option>
+        </select>
+        <input type="text" name="website" tabindex="-1" autocomplete="off" class="hp" aria-hidden="true">
+        <div class="form-actions"><button class="btn" type="submit"${!open ? ' disabled' : ''}>Send signup</button></div>
+      </form>
+    </div>
+  </div>
+</section>`;
+    sendHtml(ctx.res, 200, layout({ locale, t, body, langLinks: ctx.langLinks, active: 'home' }));
+  });
+
+  router.post('/signup', async (ctx) => {
+    const form = parseForm(await readBody(ctx.req, 64 * 1024));
+    if (form.website) return redirect(ctx.res, '/signup?sent=1');
+    const open = (function(){ try { return (require('./db').getDb().prepare("SELECT value FROM settings WHERE key='signups_open'").get() || {}).value !== '0'; } catch { return true; } })();
+    if (!open) return redirect(ctx.res, '/signup');
+    const name = String(form.name||'').trim().slice(0,120);
+    const phone = String(form.phone||'').trim().slice(0,60);
+    const email = String(form.email||'').trim().slice(0,200);
+    const city = String(form.city||'').trim().slice(0,120);
+    const country = String(form.country||'').trim().slice(0,10);
+    if (!name || !phone) return redirect(ctx.res, '/signup?err=1');
+    const ref = 'SU-' + Math.random().toString(36).slice(2,8).toUpperCase();
+    const ts = now();
+    db.prepare(`INSERT INTO signups (ref,name,phone,email,city,country,locale,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,'pending',?,?)`)
+      .run(ref,name,phone,email||null,city||null,country||null,ctx.locale,ts,ts);
+    await telegram.notify('<b>New signup (pending)</b>\nCode: <code>' + telegram.escapeHtml(ref) + '</code>\nName: ' + telegram.escapeHtml(name) + '\nPhone: ' + telegram.escapeHtml(phone) + '\nCity: ' + telegram.escapeHtml(city||'-') + '\nCountry: ' + telegram.escapeHtml(country||'-') + '\n\nReply: /approve ' + telegram.escapeHtml(ref) + ' or /deny ' + telegram.escapeHtml(ref));
+    redirect(ctx.res, '/signup?sent=1&ref=' + encodeURIComponent(ref));
+  });
+
   router.post('/support', async (ctx) => {
     const form = parseForm(await readBody(ctx.req, 64 * 1024));
 

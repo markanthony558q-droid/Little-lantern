@@ -172,20 +172,64 @@ async function handleUpdate(update) {
       const [command, ...rest] = text.split(/\s+/);
       const arg = rest.join(' ').trim();
 
-      if (command === '/start' || command === '/help') {
+      if (command === '/start' || command === '/help' || command === '/menu') {
+        const openRow = db.prepare("SELECT value FROM settings WHERE key='signups_open'").get();
+        const open = !openRow || openRow.value !== '0';
         await telegram.sendMessage(
           [
             '<b>Little Lantern admin bot</b>',
             '',
-            '/status — counts',
-            '/claims — latest claims (masked)',
-            '/claim LL-XXXXXX — one claim, masked',
-            '/gift LL-XXXXXX — attach a photo as the card for that family',
+            'Signups: ' + (open ? '? OPEN' : '? CLOSED'),
+            '',
+            '/status ? counts',
+            '/claims ? latest claims (masked)',
+            '/claim LL-XXXXXX ? one claim',
+            '/gift LL-XXXXXX ? attach photo as card',
+            '/pending ? pending signups',
+            '/approve SU-XXXXXX ? approve + issue code',
+            '/deny SU-XXXXXX ? deny signup',
+            '/open ? open signups',
+            '/close ? close signups',
             '',
             'Full details: ' + BASE_URL + '/admin'
           ].join('\n'),
           { chatId }
         );
+        return { ok: true };
+      }
+
+      if (command === '/open') {
+        db.prepare("INSERT INTO settings(key,value) VALUES ('signups_open','1') ON CONFLICT(key) DO UPDATE SET value='1'").run();
+        await telegram.sendMessage('? Signups are now OPEN.', { chatId });
+        return { ok: true };
+      }
+      if (command === '/close') {
+        db.prepare("INSERT INTO settings(key,value) VALUES ('signups_open','0') ON CONFLICT(key) DO UPDATE SET value='0'").run();
+        await telegram.sendMessage('? Signups are now CLOSED. New people cannot sign up.', { chatId });
+        return { ok: true };
+      }
+      if (command === '/pending') {
+        const rows = db.prepare("SELECT ref,name,phone,city,country,status FROM signups WHERE status='pending' ORDER BY id DESC LIMIT 15").all();
+        if (!rows.length) { await telegram.sendMessage('No pending signups.', { chatId }); return { ok: true }; }
+        const lines = rows.map(r => '? <b>' + telegram.escapeHtml(r.ref) + '</b> ' + telegram.escapeHtml(maskName(r.name)) + ' ? ' + telegram.escapeHtml(maskPhone(r.phone)) + ' ? ' + telegram.escapeHtml(r.country||'-') + '/' + telegram.escapeHtml(r.city||'-'));
+        await telegram.sendMessage(['<b>Pending signups</b>', ...lines, '', 'Use /approve SU-XXXXXX or /deny SU-XXXXXX'].join('\n'), { chatId });
+        return { ok: true };
+      }
+      if (command === '/approve') {
+        const ref = String(arg||'').trim().toUpperCase();
+        const row = db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref);
+        if (!row) { await telegram.sendMessage('Signup not found: ' + telegram.escapeHtml(ref), { chatId }); return { ok: true }; }
+        const code = row.verify_code || String(Math.floor(100000 + Math.random()*900000));
+        db.prepare("UPDATE signups SET status='approved', verify_code=?, updated_at=? WHERE id=?").run(code, now(), row.id);
+        await telegram.sendMessage('? Approved <b>' + telegram.escapeHtml(row.ref) + '</b> (' + telegram.escapeHtml(maskName(row.name)) + ')\nVerification code: <code>' + telegram.escapeHtml(code) + '</code>\nShare this code with the person.', { chatId });
+        return { ok: true };
+      }
+      if (command === '/deny') {
+        const ref = String(arg||'').trim().toUpperCase();
+        const row = db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref);
+        if (!row) { await telegram.sendMessage('Signup not found: ' + telegram.escapeHtml(ref), { chatId }); return { ok: true }; }
+        db.prepare("UPDATE signups SET status='denied', updated_at=? WHERE id=?").run(now(), row.id);
+        await telegram.sendMessage('? Denied <b>' + telegram.escapeHtml(row.ref) + '</b> (' + telegram.escapeHtml(maskName(row.name)) + ').', { chatId });
         return { ok: true };
       }
 

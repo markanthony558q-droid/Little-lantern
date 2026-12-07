@@ -236,6 +236,29 @@ CREATE TABLE IF NOT EXISTS settings (
 `CREATE INDEX IF NOT EXISTS idx_visits_created ON visits(created_at)`,
 `CREATE INDEX IF NOT EXISTS idx_visits_visitor ON visits(visitor_id)`
   ]) { try { d.exec(sql); } catch {} }
+  try { d.exec(`
+CREATE TABLE IF NOT EXISTS signups (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ref TEXT NOT NULL UNIQUE,
+  name TEXT,
+  phone TEXT,
+  email TEXT,
+  city TEXT,
+  country TEXT,
+  locale TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  verify_code TEXT,
+  note TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_signups_status ON signups(status);
+CREATE INDEX IF NOT EXISTS idx_signups_ref ON signups(ref);
+`); } catch {}
+  try {
+    const row = d.prepare("SELECT value FROM settings WHERE key='signups_open'").get();
+    if (!row) d.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES ('signups_open','1')").run();
+  } catch {}
   // fill optout tokens
   try {
     const missing = d.prepare('SELECT id FROM claims WHERE optout_token IS NULL').all();
