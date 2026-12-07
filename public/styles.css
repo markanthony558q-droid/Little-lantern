@@ -516,3 +516,23 @@ label.check input { width: auto; }
 
 .card-photo-vn { background: url("/assets/vn.jpg") center/cover no-repeat; }
 .track-note{margin:10px 0 0;font-size:.9rem;}
+.chat-float{
+  position:fixed; right:18px; bottom:18px; z-index:999;
+  display:flex; align-items:center; gap:10px;
+  background:#fffaf2; color:var(--ink);
+  border:1px solid #ead8b8; border-radius:999px;
+  padding:10px 16px 10px 12px;
+  box-shadow:0 10px 28px rgba(35,18,10,.18);
+  text-decoration:none; font-size:.92rem;
+}
+.chat-float:hover{ text-decoration:none; transform:translateY(-1px); box-shadow:0 14px 32px rgba(35,18,10,.22); }
+.chat-float-text{ display:flex; flex-direction:column; line-height:1.2; }
+.chat-float-text strong{ font-size:.9rem; color:var(--ink); }
+.chat-float-text small{ font-size:.74rem; color:var(--muted); }
+.chat-dot{ width:10px; height:10px; border-radius:50%; flex:0 0 10px; }
+.chat-dot-on{ background:#1f9d55; box-shadow:0 0 0 4px rgba(31,157,85,.14); }
+.chat-dot-off{ background:#b7a999; box-shadow:0 0 0 4px rgba(183,169,153,.16); }
+@media (max-width:640px){
+  .chat-float{ right:12px; bottom:12px; padding:10px 14px 10px 10px; }
+  .chat-float-text small{ display:none; }
+}

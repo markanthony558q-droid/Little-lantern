@@ -4,6 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { escapeHtml: esc } = require('./telegram');
+const hours = require('./hours');
+const whatsapp = require('./whatsapp');
 
 const SITE_NAME = process.env.SITE_NAME || 'Little Lantern';
 const CAMPAIGN = process.env.CAMPAIGN || 'Chinese New Year 2027';
@@ -64,6 +66,28 @@ function footer({ locale, t }) {
 </footer>`;
 }
 
+function chatWidget({ locale, t }) {
+  const wa = process.env.SUPPORT_WHATSAPP;
+  const line = process.env.SUPPORT_LINE;
+  const href = wa
+    ? whatsapp.chatLink(wa, `Hello, I have a question about my gift (${SITE_NAME}).`)
+    : (line ? (/^https?:\/\//i.test(line) ? line : `https://line.me/ti/p/${encodeURIComponent(line)}`) : '/support');
+  const external = Boolean(wa || line);
+  const care = hours.status(new Date(), null);
+  const isOnline = care && care.state === 'online';
+  const dotClass = isOnline ? 'chat-dot chat-dot-on' : 'chat-dot chat-dot-off';
+  const label = isOnline ? 'Online — chat with us' : 'Message us';
+  const sub = wa ? 'WhatsApp' : (line ? 'LINE' : (t(locale, 'support.title') || 'Support'));
+  return `
+  <a class="chat-float" href="${esc(href)}"${external ? ' target="_blank" rel="noopener"' : ''} aria-label="${esc(label)}">
+    <span class="${dotClass}" aria-hidden="true"></span>
+    <span class="chat-float-text">
+      <strong>${esc(label)}</strong>
+      <small>${esc(sub)}</small>
+    </span>
+  </a>`;
+}
+
 function layout({ locale, t, title, description, body, langLinks, active }) {
   return `<!doctype html>
 <html lang="${esc(locale)}">
@@ -81,6 +105,7 @@ ${header({ locale, t, langLinks, active })}
 ${body}
 </main>
 ${footer({ locale, t })}
+${chatWidget({ locale, t })}
 </body>
 </html>`;
 }
