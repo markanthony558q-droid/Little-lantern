@@ -280,7 +280,7 @@ function register(router) {
     if (waNumber) {
       channels.push({
         key: 'whatsapp',
-        label: t(locale, 'support.whatsapp'),
+        label: t(locale, 'support.whatsapp') + ' (for Asians abroad)',
         value: whatsapp.pretty(waNumber),
         href: whatsapp.chatLink(
           waNumber,
@@ -297,7 +297,7 @@ function register(router) {
         : `https://line.me/ti/p/${encodeURIComponent(lineId)}`;
       channels.push({
         key: 'line',
-        label: t(locale, 'support.line'),
+        label: t(locale, 'support.line') + ' (for Asians in Asia)',
         value: lineId,
         href,
         cls: 'btn-line'
