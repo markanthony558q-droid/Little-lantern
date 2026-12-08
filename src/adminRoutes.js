@@ -340,6 +340,35 @@ ${flash(ctx.query)}
           <textarea name="delivery_note" rows="3">${esc(row.delivery_note||'')}</textarea>
           <label>Progress label (optional)</label>
           <input name="admin_progress" type="text" value="${esc(row.admin_progress||'')}" placeholder="Beginner / Task collector / Professional">
+          <hr><h3>Shipment / tracking (shown to customer)</h3>
+          <label>Tracking number</label>
+          <input name="tracking_number" type="text" value="${esc(row.tracking_number||'')}">
+          <label>Cargo type</label>
+          <select name="cargo_type">
+            ${['','Air cargo','Sea cargo','Air & Sea','Courier'].map(v=>`<option value="${v}" ${(row.cargo_type||'')===v?'selected':''}>${v||'Select'}</option>`).join('')}
+          </select>
+          <label>Tracking status</label>
+          <input name="tracking_status" type="text" value="${esc(row.tracking_status||'')}" placeholder="e.g. In transit">
+          <label>Carrier</label>
+          <input name="tracking_carrier" type="text" value="${esc(row.tracking_carrier||'')}">
+          <label>Tracking link</label>
+          <input name="tracking_link" type="url" value="${esc(row.tracking_link||'')}">
+          <label>ETA</label>
+          <input name="tracking_eta" type="text" value="${esc(row.tracking_eta||'')}">
+          <label>Destination</label>
+          <input name="destination" type="text" value="${esc(row.destination||'')}">
+          <label>Shipment weight</label>
+          <input name="shipment_weight" type="text" value="${esc(row.shipment_weight||'')}">
+          <label>Charges</label>
+          <input name="charges" type="text" value="${esc(row.charges||'')}">
+          <label>Payment status</label>
+          <select name="payment_status">
+            ${['','Unpaid','Paid','Part paid','Not applicable (free gift)'].map(v=>`<option value="${v}" ${(row.payment_status||'')===v?'selected':''}>${v||'Select'}</option>`).join('')}
+          </select>
+          <label>Invoice / payment note</label>
+          <textarea name="invoice_note" rows="2">${esc(row.invoice_note||'')}</textarea>
+          <label>Tracking note</label>
+          <textarea name="tracking_note" rows="2">${esc(row.tracking_note||'')}</textarea>
           <div class="form-actions"><button class="btn" type="submit">Save</button></div>
         </form>
       </div>
@@ -366,8 +395,8 @@ ${flash(ctx.query)}
     const row = db.prepare('SELECT * FROM signups WHERE id=?').get(id);
     let code = row && row.verify_code;
     if(status==='approved' && !code) code = String(Math.floor(100000+Math.random()*900000));
-    db.prepare('UPDATE signups SET status=?, verify_code=?, updated_at=?, approved_at=CASE WHEN ?="approved" THEN ? ELSE approved_at END, delivery_date=?, delivery_location=?, delivery_note=?, admin_progress=? WHERE id=?')
-      .run(status, code||null, now(), status, now(), String(form.delivery_date||'').slice(0,40)||null, String(form.delivery_location||'').slice(0,200)||null, String(form.delivery_note||'').slice(0,1000)||null, String(form.admin_progress||'').slice(0,60)||null, id);
+    db.prepare('UPDATE signups SET status=?, verify_code=?, updated_at=?, approved_at=CASE WHEN ?="approved" THEN ? ELSE approved_at END, delivery_date=?, delivery_location=?, delivery_note=?, admin_progress=?, tracking_number=?, tracking_carrier=?, tracking_status=?, tracking_link=?, tracking_note=?, tracking_eta=?, cargo_type=?, shipment_weight=?, destination=?, charges=?, payment_status=?, invoice_note=? WHERE id=?')
+      .run(status, code||null, now(), status, now(), String(form.delivery_date||'').slice(0,40)||null, String(form.delivery_location||'').slice(0,200)||null, String(form.delivery_note||'').slice(0,1000)||null, String(form.admin_progress||'').slice(0,60)||null, String(form.tracking_number||'').slice(0,80)||null, String(form.tracking_carrier||'').slice(0,80)||null, String(form.tracking_status||'').slice(0,120)||null, String(form.tracking_link||'').slice(0,500)||null, String(form.tracking_note||'').slice(0,1000)||null, String(form.tracking_eta||'').slice(0,60)||null, String(form.cargo_type||'').slice(0,40)||null, String(form.shipment_weight||'').slice(0,60)||null, String(form.destination||'').slice(0,120)||null, String(form.charges||'').slice(0,60)||null, String(form.payment_status||'').slice(0,60)||null, String(form.invoice_note||'').slice(0,1000)||null, id);
     redirect(ctx.res, '/admin/signups/'+id+'?ok=Saved');
   });
 
