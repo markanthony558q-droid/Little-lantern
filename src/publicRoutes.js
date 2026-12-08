@@ -664,7 +664,7 @@ function register(router) {
       : false;
     if (!ok) return redirect(ctx.res, '/signup/login?err=1');
     if (!row.email_verified_at) return redirect(ctx.res, '/signup/login?err=email');
-    if (!(row.approved_at || ['approved','delivered'].includes(row.status))) return redirect(ctx.res, '/signup/login?err=approval');
+    if (!(row.approved_at || row.status === 'approved')) return redirect(ctx.res, '/signup/login?err=approval');
     const token = Buffer.from(row.ref + ':' + (row.password_hash||'').slice(0,16)).toString('base64url');
     ctx.res.appendHeader('Set-Cookie', 'll_user=' + token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000');
     redirect(ctx.res, '/account');
@@ -678,7 +678,7 @@ function register(router) {
     const ok = row && ((row.password_hash && key === String(row.password_hash).slice(0,16)) || (!row.password_hash && key === String(row.phone||'')));
     if (!ok) return redirect(ctx.res, '/signup/login');
     if (!row.email_verified_at) return redirect(ctx.res, '/signup/login?err=email');
-    if (!(row.approved_at || ['approved','delivered'].includes(row.status))) return redirect(ctx.res, '/signup/login?err=approval');
+    if (!(row.approved_at || row.status === 'approved')) return redirect(ctx.res, '/signup/login?err=approval');
     const statusLabel = {pending:'Pending review',waiting:'Waiting / in review',approved:'Approved',denied:'Not approved',delivered:'Delivered'}[row.status] || row.status;
     const statusClass = row.status==='approved' ? 'badge badge-ok' : (row.status==='waiting' ? 'badge badge-warn' : 'badge');
     const refCount = (db.prepare("SELECT COUNT(*) AS c FROM signups WHERE UPPER(ref_code)=UPPER(?)").get(row.ref) || {c:0}).c || 0;
@@ -940,8 +940,7 @@ function register(router) {
     const emailResult = await mailer.sendTransactional({
       to: email,
       subject: 'Verify your Little Lantern membership email',
-      text: 'Hello ' + name + ',\\n\\nPlease verify your email address to continue your Little Lantern membership registration. This link expires in 24 hours: ' + verificationUrl + '\\n\\nYour signup code is ' + ref + '. Keep it private.\
-',
+      text: ['Hello ' + name + ',', '', 'Please verify your email address to continue your Little Lantern membership registration. This link expires in 24 hours:', verificationUrl, '', 'Your signup code is ' + ref + '. Keep it private.'].join('\\n'),
       html: '<p>Hello ' + esc(name) + ',</p><p>Please verify your email address to continue your Little Lantern membership registration. This link expires in 24 hours.</p><p><a href="' + esc(verificationUrl) + '">Verify my email</a></p><p>Your signup code is <strong>' + esc(ref) + '</strong>.</p>'
     });
     await telegram.sendMessage('<b>New membership signup (pending)</b>\\nCode: <code>' + telegram.escapeHtml(ref) + '</code>\\nName: ' + telegram.escapeHtml(name) + '\\nPhone: ' + telegram.escapeHtml(phone) + '\\nEmail: ' + telegram.escapeHtml(email) + '\\nCity: ' + telegram.escapeHtml(city||'-') + '\\nCountry: ' + telegram.escapeHtml(country||'-') + '\\nBrought by / ref: <code>' + telegram.escapeHtml(refBy || '-') + '</code>\\nEmail verification email: ' + (emailResult.ok ? 'sent' : 'not configured / failed') + '\\n\\nChoose an action:', {
