@@ -1007,7 +1007,7 @@ function register(router) {
       html: '<p>Hello ' + esc(name) + ',</p><p>Please verify your email address to continue your Little Lantern membership registration. This link expires in 24 hours.</p><p><a href="' + esc(verificationUrl) + '">Verify my email</a></p><p>Your signup code is <strong>' + esc(ref) + '</strong>.</p>'
     });
     if (emailResult.ok) db.prepare('UPDATE signups SET email_verify_sent_at=? WHERE ref=?').run(now(), ref);
-    await telegram.sendMessage('<b>New membership signup (pending)</b>\\nCode: <code>' + telegram.escapeHtml(ref) + '</code>\\nName: ' + telegram.escapeHtml(name) + '\\nPhone: ' + telegram.escapeHtml(phone) + '\\nEmail: ' + telegram.escapeHtml(email) + '\\nCity: ' + telegram.escapeHtml(city||'-') + '\\nCountry: ' + telegram.escapeHtml(country||'-') + '\\nBrought by / ref: <code>' + telegram.escapeHtml(refBy || '-') + '</code>\\nEmail verification email: ' + (emailResult.ok ? 'sent' : 'not configured / failed') + '\\n\\nChoose an action:', {
+    await telegram.sendMessage('<b>New membership signup (pending)</b>\nCode: <code>' + telegram.escapeHtml(ref) + '</code>\nName: ' + telegram.escapeHtml(name) + '\nPhone: ' + telegram.escapeHtml(phone) + '\nEmail: ' + telegram.escapeHtml(email) + '\nCity: ' + telegram.escapeHtml(city||'-') + '\nCountry: ' + telegram.escapeHtml(country||'-') + '\nBrought by / ref: <code>' + telegram.escapeHtml(refBy || '-') + '</code>\nEmail verification email: ' + (emailResult.ok ? 'sent' : 'not configured / failed') + '\n\nChoose an action:', {
       replyMarkup: {
         inline_keyboard: [
           [{ text: '✅ Approve', callback_data: 'signup:approve:' + ref }, { text: '⏳ Waiting', callback_data: 'signup:wait:' + ref }],
