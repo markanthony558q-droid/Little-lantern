@@ -633,10 +633,10 @@ function register(router) {
     if (!ok) return redirect(ctx.res, '/signup/login?err=1');
     const token = Buffer.from(row.ref + ':' + (row.password_hash||'').slice(0,16)).toString('base64url');
     ctx.res.appendHeader('Set-Cookie', 'll_user=' + token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000');
-    redirect(ctx.res, '/my');
+    redirect(ctx.res, '/account');
   });
 
-  router.get('/my', (ctx) => {
+  router.get('/account', (ctx) => {
     const raw = (ctx.cookies && ctx.cookies.ll_user) || '';
     let ref=''; let key='';
     try { const s2 = Buffer.from(raw, 'base64url').toString('utf8'); const parts=s2.split(':'); ref=parts[0]||''; key=parts[1]||''; } catch {}
@@ -655,7 +655,7 @@ function register(router) {
       ['3','Gift', row.gift_path ? 'Your gift is ready to view.' : 'Your gift will appear here when ready.']
     ].map(x=>`<div class="card"><span class="step-num">${x[0]}</span><h3>${esc(x[1])}</h3><p>${esc(x[2])}</p></div>`).join('');
     const gift = row.gift_path
-      ? `<div class="panel"><h2>Your gift</h2>${row.gift_note ? '<p>'+esc(row.gift_note)+'</p>' : ''}<p><a class="btn btn-gold" href="/my/gift">Open gift</a></p></div>`
+      ? `<div class="panel"><h2>Your gift</h2>${row.gift_note ? '<p>'+esc(row.gift_note)+'</p>' : ''}<p><a class="btn btn-gold" href="/account/gift">Open gift</a></p></div>`
       : `<div class="panel"><h2>Your gift</h2><p class="muted">No gift uploaded yet. When your gift is ready, it will appear here.</p></div>`;
     const body = `
 <section class="section"><div class="wrap">
@@ -665,7 +665,7 @@ function register(router) {
       <h1>Welcome, ${esc(row.name||'friend')}</h1>
       <p class="lead">Track your signup and gift in one place.</p>
     </div>
-    <form method="post" action="/my/logout"><button class="btn btn-outline btn-sm" type="submit">Log out</button></form>
+    <form method="post" action="/account/logout"><button class="btn btn-outline btn-sm" type="submit">Log out</button></form>
   </div>
   ${ctx.query.welcome==='1' ? '<div class="notice"><strong>Welcome! Your account is ready.</strong><p>Your signup code is: <span class="mono" style="font-size:1.1rem;">'+esc(row.ref)+'</span></p><p>Save this code and your password. You can log in anytime to check your dashboard.</p></div>' : ''}
   ${ctx.query.pw==='1' ? '<div class="notice"><strong>Password updated.</strong></div>' : ''}
@@ -740,7 +740,7 @@ function register(router) {
   <div class="panel">
     <h2>Delivery identification</h2>
     <p class="muted">If you are approved/qualified, submit your preferred means of identification. We use it only to confirm delivery.</p>
-    <form method="post" action="/my/id">
+    <form method="post" action="/account/id">
       <label for="id_type">Preferred ID type</label>
       <select id="id_type" name="id_type">
         ${['','National ID','Passport','Driver\'s license','Voter card','Other'].map(v=>'<option value="'+esc(v)+'"'+(String(row.id_type||'')===v?' selected':'')+'>'+(v||'Select')+'</option>').join('')}
@@ -755,7 +755,7 @@ function register(router) {
   <div class="panel">
     <h2>Profile details</h2>
     ${ctx.query.profile==='1' ? '<p class="notice"><strong>Profile updated.</strong></p>' : ''}
-    <form method="post" action="/my/profile">
+    <form method="post" action="/account/profile">
       <label>Full name</label><input name="name" type="text" value="${esc(row.name||'')}">
       <label>Phone</label><input name="phone" type="text" value="${esc(row.phone||'')}">
       <label>Email</label><input name="email" type="email" value="${esc(row.email||'')}">
@@ -766,7 +766,7 @@ function register(router) {
 
   <div class="panel">
     <h2>Change password</h2>
-    <form method="post" action="/my/password">
+    <form method="post" action="/account/password">
       <label for="new_password">New password</label>
       <input id="new_password" name="new_password" type="password" minlength="6" required>
       <div class="form-actions"><button class="btn btn-sm" type="submit">Save new password</button></div>
@@ -776,12 +776,12 @@ function register(router) {
     sendHtml(ctx.res, 200, layout({ locale: ctx.locale, t: ctx.t, body, langLinks: ctx.langLinks, active: 'signup' }));
   });
 
-  router.post('/my/logout', async (ctx) => {
+  router.post('/account/logout', async (ctx) => {
     ctx.res.appendHeader('Set-Cookie', 'll_user=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
     redirect(ctx.res, '/signup/login');
   });
 
-  router.post('/my/profile', async (ctx) => {
+  router.post('/account/profile', async (ctx) => {
     const raw = (ctx.cookies && ctx.cookies.ll_user) || '';
     let ref=''; let key=''; try { const s2 = Buffer.from(raw, 'base64url').toString('utf8'); const parts=s2.split(':'); ref=parts[0]||''; key=parts[1]||''; } catch {}
     const row = ref ? db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) : null;
@@ -796,10 +796,10 @@ function register(router) {
     // refresh cookie key if phone changed and no password-hash mode
     const token = Buffer.from(row.ref + ':' + (row.password_hash ? String(row.password_hash).slice(0,16) : phone)).toString('base64url');
     ctx.res.appendHeader('Set-Cookie', 'll_user=' + token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000');
-    redirect(ctx.res, '/my?profile=1');
+    redirect(ctx.res, '/account?profile=1');
   });
 
-  router.post('/my/password', async (ctx) => {
+  router.post('/account/password', async (ctx) => {
     const raw = (ctx.cookies && ctx.cookies.ll_user) || '';
     let ref=''; let key=''; try { const s2 = Buffer.from(raw, 'base64url').toString('utf8'); const parts=s2.split(':'); ref=parts[0]||''; key=parts[1]||''; } catch {}
     const row = ref ? db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) : null;
@@ -807,15 +807,15 @@ function register(router) {
     if (!ok) return redirect(ctx.res, '/signup/login');
     const form = parseForm(await readBody(ctx.req, 16*1024));
     const newPass = String(form.new_password||'');
-    if (newPass.length < 6) return redirect(ctx.res, '/my?err=pass');
+    if (newPass.length < 6) return redirect(ctx.res, '/account?err=pass');
     const pw = auth.hashPassword(newPass);
     db.prepare('UPDATE signups SET password_salt=?, password_hash=?, updated_at=? WHERE id=?').run(pw.salt, pw.hash, now(), row.id);
     const token = Buffer.from(row.ref + ':' + (pw.hash||'').slice(0,16)).toString('base64url');
     ctx.res.appendHeader('Set-Cookie', 'll_user=' + token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000');
-    redirect(ctx.res, '/my?pw=1');
+    redirect(ctx.res, '/account?pw=1');
   });
 
-  router.post('/my/id', async (ctx) => {
+  router.post('/account/id', async (ctx) => {
     const raw = (ctx.cookies && ctx.cookies.ll_user) || '';
     let ref=''; let key='';
     try { const s2 = Buffer.from(raw, 'base64url').toString('utf8'); const parts=s2.split(':'); ref=parts[0]||''; key=parts[1]||''; } catch {}
@@ -826,10 +826,10 @@ function register(router) {
     const idType = String(form.id_type||'').trim().slice(0,60);
     const idValue = String(form.id_value||'').trim().slice(0,120);
     db.prepare('UPDATE signups SET id_type=?, id_value=?, updated_at=? WHERE id=?').run(idType||null, idValue||null, now(), row.id);
-    redirect(ctx.res, '/my?saved=1');
+    redirect(ctx.res, '/account?saved=1');
   });
 
-  router.get('/my/gift', (ctx) => {
+  router.get('/account/gift', (ctx) => {
     const raw = (ctx.cookies && ctx.cookies.ll_user) || '';
     let ref=''; let key='';
     try { const s2 = Buffer.from(raw, 'base64url').toString('utf8'); const parts=s2.split(':'); ref=parts[0]||''; key=parts[1]||''; } catch {}
@@ -840,7 +840,7 @@ function register(router) {
     const fs = require('node:fs');
     const safe = p.basename(row.gift_path);
     const full = p.join(GIFT_DIR, safe);
-    if (!fs.existsSync(full)) return redirect(ctx.res, '/my');
+    if (!fs.existsSync(full)) return redirect(ctx.res, '/account');
     return sendFile(ctx.res, full);
   });
 
@@ -872,7 +872,7 @@ function register(router) {
     });
     const token = Buffer.from(ref + ':' + (pw.hash||'').slice(0,16)).toString('base64url');
     ctx.res.appendHeader('Set-Cookie', 'll_user=' + token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000');
-    redirect(ctx.res, '/my?welcome=1');
+    redirect(ctx.res, '/account?welcome=1');
   });
 
   router.post('/support', async (ctx) => {

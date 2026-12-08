@@ -254,8 +254,13 @@ async function handle(req, res) {
 
   /* ---- locale prefix (/th/..., /ms/...) ---- */
   let prefixLang = null;
+  // Avoid conflict: /my is Myanmar locale prefix but also used as dashboard path.
+  const myDashboard = pathname === '/my' || /^\/my\/(gift|logout|profile|password|id)(?:\/|$)/.test(pathname);
+  if (myDashboard) {
+    pathname = pathname.replace(/^\/my/, '/account');
+  }
   const segments = pathname.split('/').filter(Boolean);
-  if (segments.length && LOCALE_CODES.includes(segments[0])) {
+  if (!myDashboard && segments.length && LOCALE_CODES.includes(segments[0])) {
     prefixLang = segments[0];
     pathname = `/${segments.slice(1).join('/')}`;
     if (pathname === '/') pathname = '/';
