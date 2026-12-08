@@ -213,7 +213,7 @@ async function handleUpdate(update) {
         return { ok: true };
       }
       if (command === '/card') {
-        const [refRaw, stageRaw] = arg.split(/\\s+/);
+        const [refRaw, stageRaw] = arg.split(/\s+/);
         const ref = String(refRaw || '').trim().toUpperCase();
         const stage = String(stageRaw || '').trim().toLowerCase();
         if (!ref || !['signup','pending','in_route','delivered'].includes(stage)) {
