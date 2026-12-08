@@ -1,6 +1,7 @@
 ﻿'use strict';
 
 const { db, now, GIFT_DIR } = require('./db');
+const crypto = require('node:crypto');
 const { sendHtml, redirect, readBody, parseForm, sendFile } = require('./http');
 const { layout, esc, SITE_NAME, CAMPAIGN } = require('./templates');
 const telegram = require('./telegram');
@@ -8,6 +9,7 @@ const whatsapp = require('./whatsapp');
 const visitors = require('./visitors');
 const hours = require('./hours');
 const auth = require('./auth');
+const mailer = require('./mailer');
 
 /* ------------------------------------------------------------------ *
  * Destination queries (locale with English fallback)
@@ -555,18 +557,20 @@ function register(router) {
     const body = `
 <section class="section">
   <div class="wrap">
-    <h1>Sign up for a gift</h1>
-    <p class="lead">Register your family. We confirm details before anything is sent. No fees, ever.</p>
+    <h1>Sign up for a gift and membership</h1>
+    <p class="lead">Register your family. Your Little Lantern Gifting Cargo membership card is included in the delivery package. No fees, ever.</p>
+    ${ctx.query.err==='1' ? '<div class="notice notice-error">Please enter your name, phone, a valid email address and a password of at least 6 characters.</div>' : ''}
     ${!open ? '<div class="notice"><strong>Signups are paused right now.</strong> Please check back soon.</div>' : ''}
-    ${sent ? '<div class="notice"><strong>Thank you - your signup was received.</strong><p>Your signup code: <span class="mono" style="font-size:1.2rem;">'+esc(ref)+'</span></p><p>Keep this code safe. Use it with the password you created to log in to your dashboard.</p><p><a class="btn" href="/signup/login">Log in to your dashboard</a> <a class="btn btn-outline" href="/signup/status?ref='+encodeURIComponent(ref)+'">Check status</a></p></div>' : ''}
+    ${sent ? '<div class="notice"><strong>Your membership registration was received.</strong><p>Membership code: <span class="mono" style="font-size:1.2rem;">'+esc(ref)+'</span></p><p>We sent an email verification link to your email address. Verify your email and wait for the Little Lantern Gifting Cargo team to approve your registration before dashboard access is activated.</p>'+(ctx.query.mail==='setup' ? '<p class="muted">Email delivery is not configured yet. Please contact support or try again after the email service is enabled.</p>' : '')+'<p><a class="btn" href="/signup/login">Go to log in</a> <a class="btn btn-outline" href="/signup/status?ref='+encodeURIComponent(ref)+'">Check status</a></p></div>' : ''}
     <div class="panel">
       <form method="post" action="/signup">
         <label for="name">Full name</label>
         <input id="name" name="name" type="text" maxlength="120" required>
         <label for="phone">Phone / WhatsApp</label>
         <input id="phone" name="phone" type="text" maxlength="60" required>
-        <label for="email">Email (optional)</label>
-        <input id="email" name="email" type="email" maxlength="200">
+        <label for="email">Email (required for account verification)</label>
+        <input id="email" name="email" type="email" maxlength="200" required autocomplete="email">
+        <p class="small muted">We will send a verification link to this address. We never ask for your email password.</p>
         <label for="city">City</label>
         <input id="city" name="city" type="text" maxlength="120">
         <label for="country">Country</label>
@@ -591,13 +595,27 @@ function register(router) {
     sendHtml(ctx.res, 200, layout({ locale, t, body, langLinks: ctx.langLinks, active: 'home' }));
   });
 
+  router.get('/signup/verify', (ctx) => {
+    const token = String(ctx.query.token || '');
+    if (!/^[A-Za-z0-9_-]{40,80}$/.test(token)) return redirect(ctx.res, '/signup/login?err=verify');
+    const tokenHash = auth.sha256(token);
+    const row = db.prepare('SELECT id, email_verify_expires_at FROM signups WHERE email_verify_token_hash=?').get(tokenHash);
+    if (!row || !row.email_verify_expires_at || Date.parse(row.email_verify_expires_at) < Date.now()) {
+      return redirect(ctx.res, '/signup/login?err=verify');
+    }
+    db.prepare('UPDATE signups SET email_verified_at=?, email_verify_token_hash=NULL, email_verify_expires_at=NULL, updated_at=? WHERE id=?')
+      .run(now(), now(), row.id);
+    redirect(ctx.res, '/signup/login?verified=1');
+  });
+
   router.get('/signup/status', (ctx) => {
     const ref = String(ctx.query.ref || '').trim().toUpperCase();
-    const row = ref ? db.prepare('SELECT ref,status,verify_code,created_at FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) : null;
+    const row = ref ? db.prepare('SELECT ref,status,email_verified_at,membership_card_status,created_at FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) : null;
+    const cardStatus = row && row.membership_card_status || 'signup';
     const body = `
 <section class="section"><div class="wrap">
   <h1>Check signup status</h1>
-  <p class="lead">Enter your signup code.</p>
+  <p class="lead">Enter your membership signup code to see approval and card-delivery progress.</p>
   <div class="panel">
     <form method="get" action="/signup/status">
       <label for="ref">Signup code</label>
@@ -605,7 +623,7 @@ function register(router) {
       <div class="form-actions"><button class="btn" type="submit">Check</button></div>
     </form>
   </div>
-  ${ref ? (row ? `<div class="panel"><p><strong>Code:</strong> <span class="mono">${esc(row.ref)}</span></p><p><strong>Status:</strong> ${esc(row.status)}</p>${row.status==='approved' && row.verify_code ? '<p><strong>Verification code:</strong> <span class="mono">'+esc(row.verify_code)+'</span></p>' : '<p class="muted">If approved, your verification code will appear here.</p>'}</div>` : '<div class="notice">Code not found. Please check and try again.</div>') : ''}
+  ${ref ? (row ? `<div class="panel"><p><strong>Code:</strong> <span class="mono">${esc(row.ref)}</span></p><p><strong>Registration review:</strong> ${esc(row.status)}</p><p><strong>Email:</strong> ${row.email_verified_at ? 'Verified' : 'Not yet verified'}</p><p><strong>Membership card delivery:</strong> ${esc(cardStatus.replace('_',' '))}</p><p class="muted">For privacy, verification codes and private account details are never displayed on this public page.</p></div>` : '<div class="notice">Code not found. Please check and try again.</div>') : ''}
 </div></section>`;
     sendHtml(ctx.res, 200, layout({ locale: ctx.locale, t: ctx.t, body, langLinks: ctx.langLinks, active: 'signup' }));
   });
@@ -614,6 +632,13 @@ function register(router) {
     const body = `
 <section class="section"><div class="wrap">
   <h1>Log in to your dashboard</h1>
+  ${ctx.query.verified==='1' ? '<div class="notice"><strong>Email verified.</strong> Your account will activate after the Little Lantern Gifting Cargo team approves your registration.</div>' : ''}
+  ${ctx.query.resent==='1' ? '<div class="notice">A verification email has been sent if the signup code and email match an unverified account.</div>' : ''}
+  ${ctx.query.resent==='wait' ? '<div class="notice">Please wait a minute before requesting another verification email.</div>' : ''}
+  ${ctx.query.err==='email' ? '<div class="notice notice-error">Please verify the email link we sent before logging in.</div>' : ''}
+  ${ctx.query.err==='approval' || ctx.query.pending==='1' ? '<div class="notice">Your registration is still awaiting admin approval. You can check your status using your signup code.</div>' : ''}
+  ${ctx.query.err==='verify' ? '<div class="notice notice-error">That verification link is invalid or expired. Contact support to request a new one.</div>' : ''}
+  ${ctx.query.err==='1' ? '<div class="notice notice-error">Signup code or password is incorrect.</div>' : ''}
   <p class="lead">Use your signup code and password.</p>
   <div class="panel">
     <form method="post" action="/signup/login">
@@ -628,20 +653,56 @@ function register(router) {
   <p class="muted">If you were logged out unexpectedly, the free server may have restarted. Just log in again and refresh the page.</p>
   <p class="muted">If you have any problem retrieving your details, kindly contact our customer support.</p>
   <p><a class="btn btn-sm" href="/support">Contact customer support</a></p>
+  <div class="panel">
+    <h2>Resend email verification</h2>
+    <form method="post" action="/signup/resend-verification">
+      <label for="resend_ref">Signup code</label><input id="resend_ref" name="ref" type="text" placeholder="SU-XXXXXX" required>
+      <label for="resend_email">Email address</label><input id="resend_email" name="email" type="email" required>
+      <button class="btn btn-sm" type="submit">Send verification link</button>
+    </form>
+  </div>
 </div></section>`;
     sendHtml(ctx.res, 200, layout({ locale: ctx.locale, t: ctx.t, body, langLinks: ctx.langLinks, active: 'signup' }));
+  });
+
+  router.post('/signup/resend-verification', async (ctx) => {
+    const form = parseForm(await readBody(ctx.req, 16 * 1024));
+    const ref = String(form.ref || '').trim().toUpperCase();
+    const email = String(form.email || '').trim().toLowerCase();
+    const row = db.prepare('SELECT id, ref, name, email, email_verified_at, email_verify_sent_at FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref);
+    if (row && row.email && row.email.toLowerCase() === email && !row.email_verified_at) {
+      const sentAt = row.email_verify_sent_at ? Date.parse(row.email_verify_sent_at) : 0;
+      if (Date.now() - sentAt < 60 * 1000) return redirect(ctx.res, '/signup/login?resent=wait');
+      const token = crypto.randomBytes(32).toString('base64url');
+      const tokenHash = auth.sha256(token);
+      const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+      db.prepare('UPDATE signups SET email_verify_token_hash=?, email_verify_expires_at=?, email_verify_sent_at=?, updated_at=? WHERE id=?')
+        .run(tokenHash, expiresAt, now(), now(), row.id);
+      const baseUrl = (process.env.BASE_URL || (ctx.req.headers.host ? 'https://' + ctx.req.headers.host : '')).replace(/\/+$/, '');
+      const verifyUrl = baseUrl + '/signup/verify?token=' + encodeURIComponent(token);
+      const result = await mailer.sendTransactional({
+        to: email,
+        subject: 'Verify your Little Lantern Gifting Cargo membership email',
+        text: ['Hello ' + (row.name || 'member') + ',', '', 'Verify your email address using this link (valid for 24 hours):', verifyUrl].join('\n'),
+        html: '<p>Hello ' + esc(row.name || 'member') + ',</p><p>Verify your email address using the link below. It is valid for 24 hours.</p><p><a href="' + esc(verifyUrl) + '">Verify my email</a></p>'
+      });
+      if (!result.ok) console.warn('[signup] verification resend failed:', result.error || 'email provider unavailable');
+    }
+    redirect(ctx.res, '/signup/login?resent=1');
   });
 
   router.post('/signup/login', async (ctx) => {
     const form = parseForm(await readBody(ctx.req, 32 * 1024));
     const ref = String(form.ref||'').trim().toUpperCase();
     const password = String(form.password||'');
-    const row = db.prepare('SELECT ref, phone, password_salt, password_hash FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref);
+    const row = db.prepare('SELECT ref, phone, status, approved_at, email_verified_at, password_salt, password_hash FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref);
     if (!row) return redirect(ctx.res, '/signup/login?err=1');
     const ok = row.password_hash && row.password_salt
       ? auth.verifyPassword(password, row.password_salt, row.password_hash)
       : false;
     if (!ok) return redirect(ctx.res, '/signup/login?err=1');
+    if (!row.email_verified_at) return redirect(ctx.res, '/signup/login?err=email');
+    if (!(row.approved_at || row.status === 'approved')) return redirect(ctx.res, '/signup/login?err=approval');
     const token = Buffer.from(row.ref + ':' + (row.password_hash||'').slice(0,16)).toString('base64url');
     ctx.res.appendHeader('Set-Cookie', 'll_user=' + token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000');
     redirect(ctx.res, '/account');
@@ -654,12 +715,47 @@ function register(router) {
     const row = ref ? db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) : null;
     const ok = row && ((row.password_hash && key === String(row.password_hash).slice(0,16)) || (!row.password_hash && key === String(row.phone||'')));
     if (!ok) return redirect(ctx.res, '/signup/login');
+    if (!row.email_verified_at) return redirect(ctx.res, '/signup/login?err=email');
+    if (!(row.approved_at || row.status === 'approved')) return redirect(ctx.res, '/signup/login?err=approval');
     const statusLabel = {pending:'Pending review',waiting:'Waiting / in review',approved:'Approved',denied:'Not approved',delivered:'Delivered'}[row.status] || row.status;
     const statusClass = row.status==='approved' ? 'badge badge-ok' : (row.status==='waiting' ? 'badge badge-warn' : 'badge');
     const refCount = (db.prepare("SELECT COUNT(*) AS c FROM signups WHERE UPPER(ref_code)=UPPER(?)").get(row.ref) || {c:0}).c || 0;
     const level = refCount >= 10 ? 'Professional' : (refCount >= 3 ? 'Task collector' : 'Beginner');
     const nextLevel = refCount >= 10 ? 'Top level reached' : (refCount >= 3 ? (10-refCount) + ' more to reach Professional' : (3-refCount) + ' more to reach Task collector');
     const shareLink = (process.env.BASE_URL || (ctx.req.headers.host ? 'https://' + ctx.req.headers.host : '')).replace(/\/+$/,'') + '/signup?ref=' + encodeURIComponent(row.ref);
+    const cardStages = [
+      { key: 'signup', label: 'Signup', detail: 'Membership requested' },
+      { key: 'pending', label: 'Pending', detail: 'Card preparation pending' },
+      { key: 'in_route', label: 'In Route', detail: 'Card travelling with your delivery package' },
+      { key: 'delivered', label: 'Delivered', detail: 'Membership card delivered' }
+    ];
+    const cardStatus = cardStages.some(x => x.key === row.membership_card_status) ? row.membership_card_status : 'signup';
+    const cardIndex = cardStages.findIndex(x => x.key === cardStatus);
+    const membershipCard = `
+  <div class="panel" id="membership-card">
+    <h2>Your Little Lantern Gifting Cargo membership card</h2>
+    <p class="muted">Your physical membership card is included in your delivery package.</p>
+    <div style="max-width:440px;padding:22px;border-radius:18px;background:linear-gradient(135deg,#6d150f,#9e3020 58%,#d9a441);color:#fff8ee;box-shadow:0 14px 34px rgba(45,20,10,.22);position:relative;overflow:hidden;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+        <div style="font-size:11px;letter-spacing:1.4px;font-weight:800;line-height:1.2;min-width:0;">LITTLE LANTERN GIFTING CARGO</div><div style="font-size:26px;">🏮</div>
+      </div>
+      <div style="margin-top:26px;font-size:11px;letter-spacing:2px;opacity:.9;">MEMBERSHIP CARD</div>
+      <div style="font-size:20px;font-weight:800;margin-top:5px;overflow-wrap:anywhere;">${esc(row.name || 'Member')}</div>
+      <div style="display:flex;justify-content:space-between;gap:12px;margin-top:22px;font-size:12px;">
+        <span>MEMBER ID<br><strong style="font-size:14px;">${esc(row.ref)}</strong></span>
+        <span style="text-align:right;">CARD TYPE<br><strong>COMMUNITY MEMBER</strong></span>
+      </div>
+      <div style="margin-top:18px;font-size:9px;letter-spacing:1.5px;opacity:.8;">MEMBERSHIP IDENTIFICATION ONLY · NOT A PAYMENT OR ATM CARD</div>
+    </div>
+    <h3 style="margin-top:24px;">Card delivery progress</h3>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px;">
+      ${cardStages.map((stage, i) => `<div class="card" style="padding:12px;border:1px solid ${i <= cardIndex ? '#d9a441' : '#e8dcc9'};background:${i === cardIndex ? '#fff3d8' : '#fffdf8'};"><div style="font-weight:800;color:${i <= cardIndex ? '#8f1d16' : '#7a6a5f'};">${i < cardIndex ? '✓ ' : (i === cardIndex ? '● ' : '○ ')}${esc(stage.label)}</div><div class="small muted">${esc(stage.detail)}</div></div>`).join('')}
+    </div>
+    <p><strong>Current card status:</strong> <span class="badge">${esc(cardStages[cardIndex].label)}</span></p>
+    ${row.membership_card_note ? '<p><strong>Update:</strong> '+esc(row.membership_card_note)+'</p>' : ''}
+    ${row.tracking_number ? '<p><strong>Package tracking number:</strong> <span class="mono">'+esc(row.tracking_number)+'</span></p>' : ''}
+    ${row.tracking_eta ? '<p><strong>Estimated delivery:</strong> '+esc(row.tracking_eta)+'</p>' : ''}
+  </div>`;
     const steps = [
       ['1','Signup received','We received your details.'],
       ['2','Review', row.status==='pending' ? 'Your signup is being reviewed.' : (row.status==='waiting' ? 'We need a little more time.' : (row.status==='approved' ? 'Approved.' : 'Reviewed.'))],
@@ -716,6 +812,8 @@ function register(router) {
     </div>
     <p class="small muted" style="margin-top:8px;">Share this with family and friends. Their signup should include your code: <span class="mono">${esc(row.ref)}</span></p>
   </div>
+
+  ${membershipCard}
 
   ${gift}
 
@@ -798,14 +896,35 @@ function register(router) {
     const row = ref ? db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) : null;
     const ok = row && ((row.password_hash && key === String(row.password_hash).slice(0,16)) || (!row.password_hash && key === String(row.phone||'')));
     if (!ok) return redirect(ctx.res, '/signup/login');
+    if (!row.email_verified_at) return redirect(ctx.res, '/signup/login?err=email');
+    if (!(row.approved_at || row.status === 'approved' || row.status === 'delivered')) return redirect(ctx.res, '/signup/login?err=approval');
     const form = parseForm(await readBody(ctx.req, 32*1024));
     const name = String(form.name||'').trim().slice(0,120);
     const phone = String(form.phone||'').trim().slice(0,60);
-    const email = String(form.email||'').trim().slice(0,200);
+    const email = String(form.email||'').trim().toLowerCase().slice(0,200);
     const city = String(form.city||'').trim().slice(0,120);
-    db.prepare('UPDATE signups SET name=?, phone=?, email=?, city=?, updated_at=? WHERE id=?').run(name||row.name, phone||row.phone, email||null, city||null, now(), row.id);
-    // refresh cookie key if phone changed and no password-hash mode
-    const token = Buffer.from(row.ref + ':' + (row.password_hash ? String(row.password_hash).slice(0,16) : phone)).toString('base64url');
+    const emailChanged = Boolean(email && email !== String(row.email || '').toLowerCase());
+    if (emailChanged && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return redirect(ctx.res, '/account?email=invalid');
+    if (emailChanged) {
+      const verificationToken = crypto.randomBytes(32).toString('base64url');
+      const verificationHash = auth.sha256(verificationToken);
+      const verificationExpires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+      db.prepare('UPDATE signups SET name=?, phone=?, email=?, city=?, email_verified_at=NULL, email_verify_token_hash=?, email_verify_expires_at=?, email_verify_sent_at=NULL, updated_at=? WHERE id=?')
+        .run(name||row.name, phone||row.phone, email, city||row.city||null, verificationHash, verificationExpires, now(), row.id);
+      const baseUrl = (process.env.BASE_URL || (ctx.req.headers.host ? 'https://' + ctx.req.headers.host : '')).replace(/\/+$/, '');
+      const verifyUrl = baseUrl + '/signup/verify?token=' + encodeURIComponent(verificationToken);
+      const emailResult = await mailer.sendTransactional({
+        to: email,
+        subject: 'Verify your new Little Lantern Gifting Cargo email address',
+        text: ['Hello ' + (name || row.name || 'member') + ',', '', 'You changed the email address on your Little Lantern Gifting Cargo membership. Verify this new address using the link below (valid for 24 hours):', verifyUrl].join('\n'),
+        html: '<p>Hello ' + esc(name || row.name || 'member') + ',</p><p>Verify your new email address using the link below. It is valid for 24 hours.</p><p><a href="' + esc(verifyUrl) + '">Verify my email</a></p>'
+      });
+      if (emailResult.ok) db.prepare('UPDATE signups SET email_verify_sent_at=? WHERE id=?').run(now(), row.id);
+      return redirect(ctx.res, '/signup/login?err=email');
+    }
+    db.prepare('UPDATE signups SET name=?, phone=?, email=?, city=?, updated_at=? WHERE id=?').run(name||row.name, phone||row.phone, email||row.email, city||row.city||null, now(), row.id);
+    // Refresh the session cookie after profile changes.
+    const token = Buffer.from(row.ref + ':' + (row.password_hash ? String(row.password_hash).slice(0,16) : (phone || row.phone))).toString('base64url');
     ctx.res.appendHeader('Set-Cookie', 'll_user=' + token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000');
     redirect(ctx.res, '/account?profile=1');
   });
@@ -816,6 +935,8 @@ function register(router) {
     const row = ref ? db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) : null;
     const ok = row && ((row.password_hash && key === String(row.password_hash).slice(0,16)) || (!row.password_hash && key === String(row.phone||'')));
     if (!ok) return redirect(ctx.res, '/signup/login');
+    if (!row.email_verified_at) return redirect(ctx.res, '/signup/login?err=email');
+    if (!(row.approved_at || row.status === 'approved' || row.status === 'delivered')) return redirect(ctx.res, '/signup/login?err=approval');
     const form = parseForm(await readBody(ctx.req, 16*1024));
     const newPass = String(form.new_password||'');
     if (newPass.length < 6) return redirect(ctx.res, '/account?err=pass');
@@ -833,6 +954,8 @@ function register(router) {
     const row = ref ? db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) : null;
     const ok = row && ((row.password_hash && key === String(row.password_hash).slice(0,16)) || (!row.password_hash && key === String(row.phone||'')));
     if (!ok) return redirect(ctx.res, '/signup/login');
+    if (!row.email_verified_at) return redirect(ctx.res, '/signup/login?err=email');
+    if (!(row.approved_at || row.status === 'approved' || row.status === 'delivered')) return redirect(ctx.res, '/signup/login?err=approval');
     const form = parseForm(await readBody(ctx.req, 16*1024));
     const idType = String(form.id_type||'').trim().slice(0,60);
     const idValue = String(form.id_value||'').trim().slice(0,120);
@@ -846,7 +969,7 @@ function register(router) {
     try { const s2 = Buffer.from(raw, 'base64url').toString('utf8'); const parts=s2.split(':'); ref=parts[0]||''; key=parts[1]||''; } catch {}
     const row = ref ? db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) : null;
     const ok = row && ((row.password_hash && key === String(row.password_hash).slice(0,16)) || (!row.password_hash && key === String(row.phone||'')));
-    if (!ok || !row.gift_path) return redirect(ctx.res, '/signup/login');
+    if (!ok || !row.email_verified_at || !(row.approved_at || row.status === 'approved' || row.status === 'delivered') || !row.gift_path) return redirect(ctx.res, '/signup/login');
     const p = require('node:path');
     const fs = require('node:fs');
     const safe = p.basename(row.gift_path);
@@ -862,29 +985,40 @@ function register(router) {
     if (!open) return redirect(ctx.res, '/signup');
     const name = String(form.name||'').trim().slice(0,120);
     const phone = String(form.phone||'').trim().slice(0,60);
-    const email = String(form.email||'').trim().slice(0,200);
+    const email = String(form.email||'').trim().toLowerCase().slice(0,200);
     const city = String(form.city||'').trim().slice(0,120);
     const country = String(form.country||'').trim().slice(0,10);
     const password = String(form.password||'');
-    if (!name || !phone || password.length < 6) return redirect(ctx.res, '/signup?err=1');
-    const ref = 'SU-' + Math.random().toString(36).slice(2,8).toUpperCase();
+    if (!name || !phone || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || password.length < 6) return redirect(ctx.res, '/signup?err=1');
+    const ref = 'SU-' + crypto.randomBytes(4).toString('hex').toUpperCase();
     const ts = now();
     const pw = auth.hashPassword(password);
+    const verificationToken = crypto.randomBytes(32).toString('base64url');
+    const verificationHash = auth.sha256(verificationToken);
+    const verificationExpires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
     const refBy = String(form.ref_code || form.ref || ctx.query.ref || '').trim().toUpperCase().slice(0,40) || null;
-    db.prepare(`INSERT INTO signups (ref,name,phone,email,city,country,locale,status,created_at,updated_at,password_salt,password_hash,ref_code) VALUES (?,?,?,?,?,?,?,'pending',?,?,?,?,?)`)
-      .run(ref,name,phone,email||null,city||null,country||null,ctx.locale,ts,ts,pw.salt,pw.hash,refBy);
-    await telegram.sendMessage('<b>New signup (pending)</b>\nCode: <code>' + telegram.escapeHtml(ref) + '</code>\nName: ' + telegram.escapeHtml(name) + '\nPhone: ' + telegram.escapeHtml(phone) + '\nEmail: ' + telegram.escapeHtml(email||'-') + '\nCity: ' + telegram.escapeHtml(city||'-') + '\nCountry: ' + telegram.escapeHtml(country||'-') + '\nBrought by / ref: <code>' + telegram.escapeHtml(refBy || '-') + '</code>\n\nChoose an action:', {
+    db.prepare(`INSERT INTO signups (ref,name,phone,email,city,country,locale,status,created_at,updated_at,password_salt,password_hash,ref_code,email_verify_token_hash,email_verify_expires_at,membership_card_status) VALUES (?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?,'signup')`)
+      .run(ref,name,phone,email,city||null,country||null,ctx.locale,ts,ts,pw.salt,pw.hash,refBy,verificationHash,verificationExpires);
+    const verificationUrl = (process.env.BASE_URL || (ctx.req.headers.host ? 'https://' + ctx.req.headers.host : '')).replace(/\/+$/,'') + '/signup/verify?token=' + encodeURIComponent(verificationToken);
+    const emailResult = await mailer.sendTransactional({
+      to: email,
+      subject: 'Verify your Little Lantern Gifting Cargo membership email',
+      text: ['Hello ' + name + ',', '', 'Please verify your email address to continue your Little Lantern Gifting Cargo membership registration. This link expires in 24 hours:', verificationUrl, '', 'Your signup code is ' + ref + '. Keep it private.'].join('\n'),
+      html: '<p>Hello ' + esc(name) + ',</p><p>Please verify your email address to continue your Little Lantern Gifting Cargo membership registration. This link expires in 24 hours.</p><p><a href="' + esc(verificationUrl) + '">Verify my email</a></p><p>Your signup code is <strong>' + esc(ref) + '</strong>.</p>'
+    });
+    if (emailResult.ok) db.prepare('UPDATE signups SET email_verify_sent_at=? WHERE ref=?').run(now(), ref);
+    await telegram.sendMessage('<b>New membership signup (pending)</b>\nCode: <code>' + telegram.escapeHtml(ref) + '</code>\nName: ' + telegram.escapeHtml(name) + '\nPhone: ' + telegram.escapeHtml(phone) + '\nEmail: ' + telegram.escapeHtml(email) + '\nCity: ' + telegram.escapeHtml(city||'-') + '\nCountry: ' + telegram.escapeHtml(country||'-') + '\nBrought by / ref: <code>' + telegram.escapeHtml(refBy || '-') + '</code>\nEmail verification email: ' + (emailResult.ok ? 'sent' : 'not configured / failed') + '\n\nChoose an action:', {
       replyMarkup: {
         inline_keyboard: [
           [{ text: '✅ Approve', callback_data: 'signup:approve:' + ref }, { text: '⏳ Waiting', callback_data: 'signup:wait:' + ref }],
           [{ text: '❌ Deny', callback_data: 'signup:deny:' + ref }, { text: '📋 Pending list', callback_data: 'signup:list' }],
+          [{ text: '📦 Card: Pending', callback_data: 'card:pending:' + ref }, { text: '🚚 Card: In Route', callback_data: 'card:in_route:' + ref }],
+          [{ text: '✅ Card: Delivered', callback_data: 'card:delivered:' + ref }],
           [{ text: '✖ Cancel / Minimise', callback_data: 'admin:cancel' }]
         ]
       }
     });
-    const token = Buffer.from(ref + ':' + (pw.hash||'').slice(0,16)).toString('base64url');
-    ctx.res.appendHeader('Set-Cookie', 'll_user=' + token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000');
-    redirect(ctx.res, '/account?welcome=1');
+    redirect(ctx.res, '/signup?sent=1&ref=' + encodeURIComponent(ref) + (emailResult.ok ? '' : '&mail=setup'));
   });
 
   router.post('/support', async (ctx) => {

@@ -293,8 +293,8 @@ ${flash(ctx.query)}
     const body = `
       <h1>Signups</h1>
       <p class="muted">Approve/deny in Telegram, or update here. Upload a gift after approval.</p>
-      <div class="panel"><table><tr><th>Ref</th><th>Name</th><th>Phone</th><th>Country</th><th>Status</th><th>Code</th><th></th></tr>
-      ${rows.map(r=>`<tr><td class="mono">${esc(r.ref)}</td><td>${esc(r.name||'')}</td><td>${esc(maskPhone(r.phone||''))}</td><td>${esc(r.country||'')}</td><td>${esc(r.status)}</td><td class="mono">${esc(r.verify_code||'')}</td><td><a class="btn btn-sm" href="/admin/signups/${r.id}">Open</a></td></tr>`).join('') || '<tr><td colspan="7" class="muted">No signups yet.</td></tr>'}
+      <div class="panel"><table><tr><th>Ref</th><th>Name</th><th>Phone</th><th>Country</th><th>Approval</th><th>Email</th><th>Membership card</th><th></th></tr>
+      ${rows.map(r=>`<tr><td class="mono">${esc(r.ref)}</td><td>${esc(r.name||'')}</td><td>${esc(maskPhone(r.phone||''))}</td><td>${esc(r.country||'')}</td><td>${esc(r.status)}</td><td>${r.email_verified_at ? 'Verified' : 'Not verified'}</td><td>${esc(String(r.membership_card_status||'signup').replace('_',' '))}</td><td><a class="btn btn-sm" href="/admin/signups/${r.id}">Open</a></td></tr>`).join('') || '<tr><td colspan="8" class="muted">No signups yet.</td></tr>'}
       </table></div>`;
     sendHtml(ctx.res,200,adminPage({title:'Signups',staff:session,csrf:session.csrf,body}));
   });
@@ -341,6 +341,13 @@ ${flash(ctx.query)}
           <textarea name="delivery_note" rows="3">${esc(row.delivery_note||'')}</textarea>
           <label>Progress label (optional)</label>
           <input name="admin_progress" type="text" value="${esc(row.admin_progress||'')}" placeholder="Beginner / Task collector / Professional">
+          <hr><h3>Membership card included in delivery package</h3>
+          <label>Membership card delivery stage</label>
+          <select name="membership_card_status">
+            ${[['signup','Signup'],['pending','Pending'],['in_route','In Route'],['delivered','Delivered']].map(([v,label])=>`<option value="${v}" ${(row.membership_card_status||'signup')===v?'selected':''}>${label}</option>`).join('')}
+          </select>
+          <label>Membership card update (shown to the member)</label>
+          <textarea name="membership_card_note" rows="2">${esc(row.membership_card_note||'')}</textarea>
           <hr><h3>Shipment / tracking (shown to customer)</h3>
           <label>Tracking number</label>
           <input name="tracking_number" type="text" value="${esc(row.tracking_number||'')}">
@@ -396,8 +403,9 @@ ${flash(ctx.query)}
     const row = db.prepare('SELECT * FROM signups WHERE id=?').get(id);
     let code = row && row.verify_code;
     if(status==='approved' && !code) code = String(Math.floor(100000+Math.random()*900000));
-    db.prepare('UPDATE signups SET status=?, verify_code=?, updated_at=?, approved_at=CASE WHEN ?="approved" THEN ? ELSE approved_at END, delivery_date=?, delivery_location=?, delivery_note=?, admin_progress=?, tracking_number=?, tracking_carrier=?, tracking_status=?, tracking_link=?, tracking_note=?, tracking_eta=?, cargo_type=?, shipment_weight=?, destination=?, charges=?, payment_status=?, invoice_note=? WHERE id=?')
-      .run(status, code||null, now(), status, now(), String(form.delivery_date||'').slice(0,40)||null, String(form.delivery_location||'').slice(0,200)||null, String(form.delivery_note||'').slice(0,1000)||null, String(form.admin_progress||'').slice(0,60)||null, String(form.tracking_number||'').slice(0,80)||null, String(form.tracking_carrier||'').slice(0,80)||null, String(form.tracking_status||'').slice(0,120)||null, String(form.tracking_link||'').slice(0,500)||null, String(form.tracking_note||'').slice(0,1000)||null, String(form.tracking_eta||'').slice(0,60)||null, String(form.cargo_type||'').slice(0,40)||null, String(form.shipment_weight||'').slice(0,60)||null, String(form.destination||'').slice(0,120)||null, String(form.charges||'').slice(0,60)||null, String(form.payment_status||'').slice(0,60)||null, String(form.invoice_note||'').slice(0,1000)||null, id);
+    const cardStatus = status === 'delivered' ? 'delivered' : (['signup','pending','in_route','delivered'].includes(form.membership_card_status) ? form.membership_card_status : 'signup');
+    db.prepare("UPDATE signups SET status=?, verify_code=?, updated_at=?, membership_card_status=?, membership_card_note=?, approved_at=CASE WHEN ? IN ('approved','delivered') THEN COALESCE(approved_at,?) WHEN ? IN ('denied','pending','waiting') THEN NULL ELSE approved_at END, delivery_date=?, delivery_location=?, delivery_note=?, admin_progress=?, tracking_number=?, tracking_carrier=?, tracking_status=?, tracking_link=?, tracking_note=?, tracking_eta=?, cargo_type=?, shipment_weight=?, destination=?, charges=?, payment_status=?, invoice_note=? WHERE id=?")
+      .run(status, code||null, now(), cardStatus, String(form.membership_card_note||'').slice(0,500)||null, status, now(), status, String(form.delivery_date||'').slice(0,40)||null, String(form.delivery_location||'').slice(0,200)||null, String(form.delivery_note||'').slice(0,1000)||null, String(form.admin_progress||'').slice(0,60)||null, String(form.tracking_number||'').slice(0,80)||null, String(form.tracking_carrier||'').slice(0,80)||null, String(form.tracking_status||'').slice(0,120)||null, String(form.tracking_link||'').slice(0,500)||null, String(form.tracking_note||'').slice(0,1000)||null, String(form.tracking_eta||'').slice(0,60)||null, String(form.cargo_type||'').slice(0,40)||null, String(form.shipment_weight||'').slice(0,60)||null, String(form.destination||'').slice(0,120)||null, String(form.charges||'').slice(0,60)||null, String(form.payment_status||'').slice(0,60)||null, String(form.invoice_note||'').slice(0,1000)||null, id);
     redirect(ctx.res, '/admin/signups/'+id+'?ok=Saved');
   });
 

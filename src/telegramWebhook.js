@@ -176,7 +176,7 @@ async function handleUpdate(update) {
         const openRow = db.prepare("SELECT value FROM settings WHERE key='signups_open'").get();
         const open = !openRow || openRow.value !== '0';
         await telegram.sendMessage(
-          '<b>Little Lantern Gifting Cargo admin bot</b>\n\nSignups: ' + (open ? '? OPEN' : '? CLOSED') + '\n\nTap an action, or use commands:\n/menu /open /close /pending /approved /waiting /delivered\n/approve SU-XXXXXX /deny SU-XXXXXX /deliver SU-XXXXXX',
+          '<b>Little Lantern Gifting Cargo admin bot</b>\n\nSignups: ' + (open ? '? OPEN' : '? CLOSED') + '\n\nTap an action, or use commands:\n/menu /open /close /pending /approved /waiting /delivered\n/approve SU-XXXXXX /deny SU-XXXXXX /deliver SU-XXXXXX\n/card SU-XXXXXXXX signup|pending|in_route|delivered',
           {
             chatId,
             replyMarkup: {
@@ -212,11 +212,26 @@ async function handleUpdate(update) {
         await telegram.sendMessage(['<b>' + label + '</b>', ...lines, '', 'Commands: /approve SU-XXXXXX /deny SU-XXXXXX /deliver SU-XXXXXX'].join('\n'), { chatId });
         return { ok: true };
       }
+      if (command === '/card') {
+        const [refRaw, stageRaw] = arg.split(/\s+/);
+        const ref = String(refRaw || '').trim().toUpperCase();
+        const stage = String(stageRaw || '').trim().toLowerCase();
+        if (!ref || !['signup','pending','in_route','delivered'].includes(stage)) {
+          await telegram.sendMessage('Use: /card SU-XXXXXX signup|pending|in_route|delivered', { chatId });
+          return { ok: true };
+        }
+        const row = db.prepare('SELECT id,ref FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref);
+        if (!row) { await telegram.sendMessage('Signup not found: ' + telegram.escapeHtml(ref), { chatId }); return { ok: true }; }
+        db.prepare('UPDATE signups SET membership_card_status=?, updated_at=? WHERE id=?').run(stage, now(), row.id);
+        await telegram.sendMessage('Membership card for <b>' + telegram.escapeHtml(row.ref) + '</b> updated to <b>' + telegram.escapeHtml(stage.replace('_',' ')) + '</b>.', { chatId });
+        return { ok: true };
+      }
+
       if (command === '/deliver') {
         const ref = String(arg||'').trim().toUpperCase();
         const row = db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref);
         if (!row) { await telegram.sendMessage('Signup not found: ' + telegram.escapeHtml(ref), { chatId }); return { ok: true }; }
-        db.prepare("UPDATE signups SET status='delivered', updated_at=? WHERE id=?").run(now(), row.id);
+        db.prepare("UPDATE signups SET status='delivered', membership_card_status='delivered', approved_at=COALESCE(approved_at,?), updated_at=? WHERE id=?").run(now(), now(), row.id);
         await telegram.sendMessage('Delivered: <b>' + telegram.escapeHtml(row.ref) + '</b> (' + telegram.escapeHtml(maskName(row.name)) + ')', { chatId });
         return { ok: true };
       }
@@ -225,7 +240,7 @@ async function handleUpdate(update) {
         const row = db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref);
         if (!row) { await telegram.sendMessage('Signup not found: ' + telegram.escapeHtml(ref), { chatId }); return { ok: true }; }
         const code = row.verify_code || String(Math.floor(100000 + Math.random()*900000));
-        db.prepare("UPDATE signups SET status='approved', verify_code=?, updated_at=? WHERE id=?").run(code, now(), row.id);
+        db.prepare("UPDATE signups SET status='approved', verify_code=?, approved_at=COALESCE(approved_at,?), updated_at=? WHERE id=?").run(code, now(), now(), row.id);
         await telegram.sendMessage('? Approved <b>' + telegram.escapeHtml(row.ref) + '</b> (' + telegram.escapeHtml(maskName(row.name)) + ')\nVerification code: <code>' + telegram.escapeHtml(code) + '</code>\nShare this code with the person.', { chatId });
         return { ok: true };
       }
@@ -233,7 +248,7 @@ async function handleUpdate(update) {
         const ref = String(arg||'').trim().toUpperCase();
         const row = db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref);
         if (!row) { await telegram.sendMessage('Signup not found: ' + telegram.escapeHtml(ref), { chatId }); return { ok: true }; }
-        db.prepare("UPDATE signups SET status='denied', updated_at=? WHERE id=?").run(now(), row.id);
+        db.prepare("UPDATE signups SET status='denied', approved_at=NULL, updated_at=? WHERE id=?").run(now(), row.id);
         await telegram.sendMessage('? Denied <b>' + telegram.escapeHtml(row.ref) + '</b> (' + telegram.escapeHtml(maskName(row.name)) + ').', { chatId });
         return { ok: true };
       }
@@ -265,6 +280,24 @@ async function handleUpdate(update) {
         if (action === 'status') { await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Sending status' }); await cmdStatus(chatId); return { ok: true }; }
         if (action === 'claims') { await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Sending claims' }); await cmdClaims(chatId); return { ok: true }; }
       }
+      if (parts[0] === 'card') {
+        const stage = parts[1];
+        const ref = String(parts[2] || '').trim().toUpperCase();
+        if (!['pending','in_route','delivered'].includes(stage)) {
+          await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Invalid card stage', show_alert: true });
+          return { ok: true };
+        }
+        const row = db.prepare('SELECT id,ref FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref);
+        if (!row) {
+          await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Signup not found', show_alert: true });
+          return { ok: true };
+        }
+        db.prepare('UPDATE signups SET membership_card_status=?, updated_at=? WHERE id=?').run(stage, now(), row.id);
+        await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Card: ' + stage.replace('_',' ') });
+        await telegram.sendMessage('📦 Membership card for <b>' + telegram.escapeHtml(row.ref) + '</b> is now <b>' + telegram.escapeHtml(stage.replace('_',' ')) + '</b>.', { chatId });
+        return { ok: true };
+      }
+
       if (parts[0] === 'signup') {
         const action = parts[1];
         const ref = String(parts[2] || '').trim().toUpperCase();
@@ -293,7 +326,7 @@ async function handleUpdate(update) {
         if (action === 'deliver') {
           const row = db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref);
           if (!row) { await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Signup not found', show_alert: true }); return { ok: true }; }
-          db.prepare("UPDATE signups SET status='delivered', updated_at=? WHERE id=?").run(now(), row.id);
+          db.prepare("UPDATE signups SET status='delivered', membership_card_status='delivered', approved_at=COALESCE(approved_at,?), updated_at=? WHERE id=?").run(now(), now(), row.id);
           await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Marked delivered' });
           await minimize('📦 Delivered ' + row.ref);
           await telegram.sendMessage('📦 Marked as delivered: <b>' + telegram.escapeHtml(row.ref) + '</b> (' + telegram.escapeHtml(maskName(row.name)) + ')', { chatId });
@@ -306,21 +339,21 @@ async function handleUpdate(update) {
         }
         if (action === 'approve') {
           const code = row.verify_code || String(Math.floor(100000 + Math.random()*900000));
-          db.prepare("UPDATE signups SET status='approved', verify_code=?, updated_at=? WHERE id=?").run(code, now(), row.id);
+          db.prepare("UPDATE signups SET status='approved', verify_code=?, approved_at=COALESCE(approved_at,?), updated_at=? WHERE id=?").run(code, now(), now(), row.id);
           await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Approved' });
           await minimize('✅ Approved ' + row.ref);
           await telegram.sendMessage('✅ Approved <b>' + telegram.escapeHtml(row.ref) + '</b> (' + telegram.escapeHtml(maskName(row.name)) + ')\nVerification code: <code>' + telegram.escapeHtml(code) + '</code>\nShare this code with the person.', { chatId });
           return { ok: true };
         }
         if (action === 'wait') {
-          db.prepare("UPDATE signups SET status='waiting', updated_at=? WHERE id=?").run(now(), row.id);
+          db.prepare("UPDATE signups SET status='waiting', approved_at=NULL, updated_at=? WHERE id=?").run(now(), row.id);
           await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Marked as waiting' });
           await minimize('⏳ Waiting ' + row.ref);
           await telegram.sendMessage('⏳ Marked as waiting: <b>' + telegram.escapeHtml(row.ref) + '</b> (' + telegram.escapeHtml(maskName(row.name)) + ')', { chatId });
           return { ok: true };
         }
         if (action === 'deny') {
-          db.prepare("UPDATE signups SET status='denied', updated_at=? WHERE id=?").run(now(), row.id);
+          db.prepare("UPDATE signups SET status='denied', approved_at=NULL, updated_at=? WHERE id=?").run(now(), row.id);
           await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Denied' });
           await minimize('❌ Denied ' + row.ref);
           await telegram.sendMessage('❌ Denied <b>' + telegram.escapeHtml(row.ref) + '</b> (' + telegram.escapeHtml(maskName(row.name)) + ')', { chatId });
