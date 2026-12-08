@@ -205,7 +205,7 @@ function register(router) {
       return sendHtml(ctx.res, 401, loginPage({ error: 'Email or password is incorrect.', email }));
     }
 
-    const session = auth.createSession(db, staff.id, ctx.ip, ctx.req.headers['user-agent']);
+    const session = await auth.createSession(db, staff.id, ctx.ip, ctx.req.headers['user-agent']);
     db.prepare('DELETE FROM login_attempts WHERE key = ?').run(key);
     db.prepare('UPDATE staff SET last_login = ? WHERE id = ?').run(now(), staff.id);
 
