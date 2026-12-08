@@ -901,11 +901,30 @@ function register(router) {
     const form = parseForm(await readBody(ctx.req, 32*1024));
     const name = String(form.name||'').trim().slice(0,120);
     const phone = String(form.phone||'').trim().slice(0,60);
-    const email = String(form.email||'').trim().slice(0,200);
+    const email = String(form.email||'').trim().toLowerCase().slice(0,200);
     const city = String(form.city||'').trim().slice(0,120);
-    db.prepare('UPDATE signups SET name=?, phone=?, email=?, city=?, updated_at=? WHERE id=?').run(name||row.name, phone||row.phone, email||null, city||null, now(), row.id);
-    // refresh cookie key if phone changed and no password-hash mode
-    const token = Buffer.from(row.ref + ':' + (row.password_hash ? String(row.password_hash).slice(0,16) : phone)).toString('base64url');
+    const emailChanged = Boolean(email && email !== String(row.email || '').toLowerCase());
+    if (emailChanged && !/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(email)) return redirect(ctx.res, '/account?email=invalid');
+    if (emailChanged) {
+      const verificationToken = crypto.randomBytes(32).toString('base64url');
+      const verificationHash = auth.sha256(verificationToken);
+      const verificationExpires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+      db.prepare('UPDATE signups SET name=?, phone=?, email=?, city=?, email_verified_at=NULL, email_verify_token_hash=?, email_verify_expires_at=?, email_verify_sent_at=NULL, updated_at=? WHERE id=?')
+        .run(name||row.name, phone||row.phone, email, city||row.city||null, verificationHash, verificationExpires, now(), row.id);
+      const baseUrl = (process.env.BASE_URL || (ctx.req.headers.host ? 'https://' + ctx.req.headers.host : '')).replace(/\\/+$/, '');
+      const verifyUrl = baseUrl + '/signup/verify?token=' + encodeURIComponent(verificationToken);
+      const emailResult = await mailer.sendTransactional({
+        to: email,
+        subject: 'Verify your new Little Lantern email address',
+        text: ['Hello ' + (name || row.name || 'member') + ',', '', 'You changed the email address on your Little Lantern membership. Verify this new address using the link below (valid for 24 hours):', verifyUrl].join('\\n'),
+        html: '<p>Hello ' + esc(name || row.name || 'member') + ',</p><p>Verify your new email address using the link below. It is valid for 24 hours.</p><p><a href="' + esc(verifyUrl) + '">Verify my email</a></p>'
+      });
+      if (emailResult.ok) db.prepare('UPDATE signups SET email_verify_sent_at=? WHERE id=?').run(now(), row.id);
+      return redirect(ctx.res, '/signup/login?err=email');
+    }
+    db.prepare('UPDATE signups SET name=?, phone=?, email=?, city=?, updated_at=? WHERE id=?').run(name||row.name, phone||row.phone, email||row.email, city||row.city||null, now(), row.id);
+    // Refresh the session cookie after profile changes.
+    const token = Buffer.from(row.ref + ':' + (row.password_hash ? String(row.password_hash).slice(0,16) : (phone || row.phone))).toString('base64url');
     ctx.res.appendHeader('Set-Cookie', 'll_user=' + token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000');
     redirect(ctx.res, '/account?profile=1');
   });
