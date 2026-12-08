@@ -552,15 +552,20 @@ function register(router) {
     const open = (function(){ try { return (require('./db').getDb().prepare("SELECT value FROM settings WHERE key='signups_open'").get() || {}).value !== '0'; } catch { return true; } })();
     const sent = ctx.query.sent === '1';
     const ref = String(ctx.query.ref || '').trim();
+    const marketerCode = String(ctx.query.mk || '').trim().toUpperCase();
+    const marketer = marketerCode ? db.prepare('SELECT id, name, code FROM marketers WHERE UPPER(code)=UPPER(?) AND active=1').get(marketerCode) : null;
     const body = `
 <section class="section">
   <div class="wrap">
     <h1>Sign up for a gift</h1>
     <p class="lead">Register your family. We confirm details before anything is sent. No fees, ever.</p>
     ${!open ? '<div class="notice"><strong>Signups are paused right now.</strong> Please check back soon.</div>' : ''}
+    ${ctx.query.mk && !marketer ? '<div class="notice notice-error">This marketer referral link is not active. Please contact the person who shared it.</div>' : ''}
+    ${ctx.query.err === 'referral' ? '<div class="notice notice-error">Please use only one referral link or code at a time.</div>' : ''}
     ${sent ? '<div class="notice"><strong>Thank you - your signup was received.</strong><p>Your signup code: <span class="mono" style="font-size:1.2rem;">'+esc(ref)+'</span></p><p>Keep this code safe. Use it with the password you created to log in to your dashboard.</p><p><a class="btn" href="/signup/login">Log in to your dashboard</a> <a class="btn btn-outline" href="/signup/status?ref='+encodeURIComponent(ref)+'">Check status</a></p></div>' : ''}
     <div class="panel">
       <form method="post" action="/signup">
+        <input type="hidden" name="marketer_code" value="${esc(marketer ? marketer.code : '')}">
         <label for="name">Full name</label>
         <input id="name" name="name" type="text" maxlength="120" required>
         <label for="phone">Phone / WhatsApp</label>
@@ -583,7 +588,7 @@ function register(router) {
         <label for="ref_code">Referral / claim code (if any)</label>
         <input id="ref_code" name="ref_code" type="text" maxlength="40" value="${esc(String(ctx.query.ref || ctx.query.code || ''))}" placeholder="LL-XXXXXX (optional)">
         <input type="text" name="website" tabindex="-1" autocomplete="off" class="hp" aria-hidden="true">
-        <div class="form-actions"><button class="btn" type="submit"${!open ? ' disabled' : ''}>Send signup</button></div>
+        <div class="form-actions"><button class="btn" type="submit"${!open || (ctx.query.mk && !marketer) ? ' disabled' : ''}>Send signup</button></div>
       </form>
     </div>
   </div>
@@ -871,9 +876,30 @@ function register(router) {
     const ts = now();
     const pw = auth.hashPassword(password);
     const refBy = String(form.ref_code || form.ref || ctx.query.ref || '').trim().toUpperCase().slice(0,40) || null;
-    db.prepare(`INSERT INTO signups (ref,name,phone,email,city,country,locale,status,created_at,updated_at,password_salt,password_hash,ref_code) VALUES (?,?,?,?,?,?,?,'pending',?,?,?,?,?)`)
-      .run(ref,name,phone,email||null,city||null,country||null,ctx.locale,ts,ts,pw.salt,pw.hash,refBy);
-    await telegram.sendMessage('<b>New signup (pending)</b>\nCode: <code>' + telegram.escapeHtml(ref) + '</code>\nName: ' + telegram.escapeHtml(name) + '\nPhone: ' + telegram.escapeHtml(phone) + '\nEmail: ' + telegram.escapeHtml(email||'-') + '\nCity: ' + telegram.escapeHtml(city||'-') + '\nCountry: ' + telegram.escapeHtml(country||'-') + '\nBrought by / ref: <code>' + telegram.escapeHtml(refBy || '-') + '</code>\n\nChoose an action:', {
+    const marketerCode = String(form.marketer_code || '').trim().toUpperCase().slice(0,24) || null;
+    if (refBy && marketerCode) return redirect(ctx.res, '/signup?err=referral');
+    const marketer = marketerCode ? db.prepare('SELECT id, name, code FROM marketers WHERE UPPER(code)=UPPER(?) AND active=1').get(marketerCode) : null;
+    if (marketerCode && !marketer) return redirect(ctx.res, '/signup?mk=' + encodeURIComponent(marketerCode));
+    const memberReferrer = refBy ? db.prepare('SELECT id, ref, name FROM signups WHERE UPPER(ref)=UPPER(?)').get(refBy) : null;
+    const referralType = marketer ? 'marketer' : (memberReferrer ? 'member' : null);
+    db.prepare('INSERT INTO signups (ref,name,phone,email,city,country,locale,status,created_at,updated_at,password_salt,password_hash,ref_code,marketer_id,referral_type) VALUES (?,?,?,?,?,?,?,\'pending\',?,?,?,?,?,?,?)')
+      .run(ref,name,phone,email||null,city||null,country||null,ctx.locale,ts,ts,pw.salt,pw.hash,refBy,marketer ? marketer.id : null,referralType);
+    const messageLines = [
+      '<b>New signup (pending)</b>',
+      'Code: <code>' + telegram.escapeHtml(ref) + '</code>',
+      'Name: ' + telegram.escapeHtml(name),
+      'Phone: ' + telegram.escapeHtml(phone),
+      'Email: ' + telegram.escapeHtml(email||'-'),
+      'City: ' + telegram.escapeHtml(city||'-'),
+      'Country: ' + telegram.escapeHtml(country||'-')
+    ];
+    if (marketer) {
+      messageLines.push('Marketer: ' + telegram.escapeHtml(marketer.name), 'Marketer code: <code>' + telegram.escapeHtml(marketer.code) + '</code>');
+    } else if (!memberReferrer && refBy) {
+      messageLines.push('Brought by / ref: <code>' + telegram.escapeHtml(refBy) + '</code>');
+    }
+    messageLines.push('', 'Choose an action:');
+    await telegram.sendMessage(messageLines.join('\n'), {
       replyMarkup: {
         inline_keyboard: [
           [{ text: '✅ Approve', callback_data: 'signup:approve:' + ref }, { text: '⏳ Waiting', callback_data: 'signup:wait:' + ref }],
