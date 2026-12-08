@@ -896,6 +896,8 @@ function register(router) {
     const row = ref ? db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) : null;
     const ok = row && ((row.password_hash && key === String(row.password_hash).slice(0,16)) || (!row.password_hash && key === String(row.phone||'')));
     if (!ok) return redirect(ctx.res, '/signup/login');
+    if (!row.email_verified_at) return redirect(ctx.res, '/signup/login?err=email');
+    if (!(row.approved_at || row.status === 'approved' || row.status === 'delivered')) return redirect(ctx.res, '/signup/login?err=approval');
     const form = parseForm(await readBody(ctx.req, 32*1024));
     const name = String(form.name||'').trim().slice(0,120);
     const phone = String(form.phone||'').trim().slice(0,60);
@@ -914,6 +916,8 @@ function register(router) {
     const row = ref ? db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) : null;
     const ok = row && ((row.password_hash && key === String(row.password_hash).slice(0,16)) || (!row.password_hash && key === String(row.phone||'')));
     if (!ok) return redirect(ctx.res, '/signup/login');
+    if (!row.email_verified_at) return redirect(ctx.res, '/signup/login?err=email');
+    if (!(row.approved_at || row.status === 'approved' || row.status === 'delivered')) return redirect(ctx.res, '/signup/login?err=approval');
     const form = parseForm(await readBody(ctx.req, 16*1024));
     const newPass = String(form.new_password||'');
     if (newPass.length < 6) return redirect(ctx.res, '/account?err=pass');
@@ -931,6 +935,8 @@ function register(router) {
     const row = ref ? db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) : null;
     const ok = row && ((row.password_hash && key === String(row.password_hash).slice(0,16)) || (!row.password_hash && key === String(row.phone||'')));
     if (!ok) return redirect(ctx.res, '/signup/login');
+    if (!row.email_verified_at) return redirect(ctx.res, '/signup/login?err=email');
+    if (!(row.approved_at || row.status === 'approved' || row.status === 'delivered')) return redirect(ctx.res, '/signup/login?err=approval');
     const form = parseForm(await readBody(ctx.req, 16*1024));
     const idType = String(form.id_type||'').trim().slice(0,60);
     const idValue = String(form.id_value||'').trim().slice(0,120);
@@ -944,7 +950,7 @@ function register(router) {
     try { const s2 = Buffer.from(raw, 'base64url').toString('utf8'); const parts=s2.split(':'); ref=parts[0]||''; key=parts[1]||''; } catch {}
     const row = ref ? db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) : null;
     const ok = row && ((row.password_hash && key === String(row.password_hash).slice(0,16)) || (!row.password_hash && key === String(row.phone||'')));
-    if (!ok || !row.gift_path) return redirect(ctx.res, '/signup/login');
+    if (!ok || !row.email_verified_at || !(row.approved_at || row.status === 'approved' || row.status === 'delivered') || !row.gift_path) return redirect(ctx.res, '/signup/login');
     const p = require('node:path');
     const fs = require('node:fs');
     const safe = p.basename(row.gift_path);
