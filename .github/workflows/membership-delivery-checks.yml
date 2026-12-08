@@ -16,6 +16,7 @@ jobs:
       ADMIN_EMAIL: admin@littlelantern.local
       ADMIN_PASSWORD: LL-CI-Test-Password-2026
       PORT: 3137
+      BASE_URL: http://127.0.0.1:3137
       DATA_DIR: ${{ github.workspace }}/ci-data
     steps:
       - name: Check out repository
