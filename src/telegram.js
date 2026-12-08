@@ -34,6 +34,10 @@ async function api(method, payload) {
 }
 
 async function sendMessage(text, options = {}) {
+  if (!isConfigured() && !options.force) {
+    console.log(`[telegram:disabled] ${String(text).replace(/\n/g, ' | ')}`);
+    return { ok: false, reason: 'not-configured' };
+  }
   const payload = {
     chat_id: options.chatId || CHAT_ID,
     text,

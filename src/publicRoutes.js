@@ -660,8 +660,13 @@ function register(router) {
     const body = `
 <section class="section"><div class="wrap">
   <p class="eyebrow eyebrow-dark">Family dashboard</p>
-  <h1>Welcome, ${esc(row.name||'friend')}</h1>
-  <p class="lead">Track your signup and gift in one place.</p>
+  <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap;">
+    <div>
+      <h1>Welcome, ${esc(row.name||'friend')}</h1>
+      <p class="lead">Track your signup and gift in one place.</p>
+    </div>
+    <form method="post" action="/my/logout"><button class="btn btn-outline btn-sm" type="submit">Log out</button></form>
+  </div>
   ${ctx.query.welcome==='1' ? '<div class="notice"><strong>Welcome! Your account is ready.</strong><p>Your signup code is: <span class="mono" style="font-size:1.1rem;">'+esc(row.ref)+'</span></p><p>Save this code and your password. You can log in anytime to check your dashboard.</p></div>' : ''}
   ${ctx.query.pw==='1' ? '<div class="notice"><strong>Password updated.</strong></div>' : ''}
 
@@ -704,6 +709,28 @@ function register(router) {
   ${gift}
 
   <div class="panel">
+    <h2>Shipment / tracking</h2>
+    ${(row.tracking_number || row.tracking_status || row.cargo_type || row.destination || row.shipment_weight) ? `
+      <p><strong>Tracking number:</strong> <span class="mono">${esc(row.tracking_number || 'Not set yet')}</span></p>
+      <p><strong>Status:</strong> ${esc(row.tracking_status || row.status || 'Pending')}</p>
+      <p><strong>Cargo type:</strong> ${esc(row.cargo_type || 'Not set yet')}</p>
+      <p><strong>Carrier:</strong> ${esc(row.tracking_carrier || 'Not set yet')}</p>
+      <p><strong>Destination:</strong> ${esc(row.destination || row.city || 'Not set yet')}</p>
+      <p><strong>Weight:</strong> ${esc(row.shipment_weight || 'Not set yet')}</p>
+      <p><strong>ETA:</strong> ${esc(row.tracking_eta || 'Not set yet')}</p>
+      ${row.tracking_link ? '<p><a class="btn btn-sm" href="'+esc(row.tracking_link)+'" target="_blank" rel="noopener">Track shipment</a></p>' : ''}
+      ${row.tracking_note ? '<p><strong>Update:</strong> '+esc(row.tracking_note)+'</p>' : ''}
+    ` : '<p class="muted">No shipment records yet. When your gift is shipped, tracking details will appear here.</p>'}
+  </div>
+
+  <div class="panel">
+    <h2>Invoice / payment</h2>
+    <p><strong>Charges:</strong> ${esc(row.charges || 'No charges')}</p>
+    <p><strong>Payment status:</strong> ${esc(row.payment_status || 'Not applicable (free gift)')}</p>
+    ${row.invoice_note ? '<p><strong>Note:</strong> '+esc(row.invoice_note)+'</p>' : '<p class="muted">No invoice/payment history yet.</p>'}
+  </div>
+
+  <div class="panel">
     <h2>Delivery details</h2>
     <p><strong>Delivery date:</strong> ${esc(row.delivery_date || 'Not set yet')}</p>
     <p><strong>Location:</strong> ${esc(row.delivery_location || 'Not set yet')}</p>
@@ -726,6 +753,18 @@ function register(router) {
   <div class="notice"><strong>Important:</strong> Come back and log in to check if you are approved and qualified. If approved, submit your preferred means of identification here so we can confirm delivery.<br>If you have any problem retrieving your details, kindly contact our customer support. <a class="btn btn-sm" href="/support">Contact support</a><br><strong>There is nothing to pay ? ever.</strong></div>
 
   <div class="panel">
+    <h2>Profile details</h2>
+    ${ctx.query.profile==='1' ? '<p class="notice"><strong>Profile updated.</strong></p>' : ''}
+    <form method="post" action="/my/profile">
+      <label>Full name</label><input name="name" type="text" value="${esc(row.name||'')}">
+      <label>Phone</label><input name="phone" type="text" value="${esc(row.phone||'')}">
+      <label>Email</label><input name="email" type="email" value="${esc(row.email||'')}">
+      <label>City</label><input name="city" type="text" value="${esc(row.city||'')}">
+      <div class="form-actions"><button class="btn btn-sm" type="submit">Save profile</button></div>
+    </form>
+  </div>
+
+  <div class="panel">
     <h2>Change password</h2>
     <form method="post" action="/my/password">
       <label for="new_password">New password</label>
@@ -735,6 +774,29 @@ function register(router) {
   </div>
 </div></section>`;
     sendHtml(ctx.res, 200, layout({ locale: ctx.locale, t: ctx.t, body, langLinks: ctx.langLinks, active: 'signup' }));
+  });
+
+  router.post('/my/logout', async (ctx) => {
+    ctx.res.appendHeader('Set-Cookie', 'll_user=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+    redirect(ctx.res, '/signup/login');
+  });
+
+  router.post('/my/profile', async (ctx) => {
+    const raw = (ctx.cookies && ctx.cookies.ll_user) || '';
+    let ref=''; let key=''; try { const s2 = Buffer.from(raw, 'base64url').toString('utf8'); const parts=s2.split(':'); ref=parts[0]||''; key=parts[1]||''; } catch {}
+    const row = ref ? db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) : null;
+    const ok = row && ((row.password_hash && key === String(row.password_hash).slice(0,16)) || (!row.password_hash && key === String(row.phone||'')));
+    if (!ok) return redirect(ctx.res, '/signup/login');
+    const form = parseForm(await readBody(ctx.req, 32*1024));
+    const name = String(form.name||'').trim().slice(0,120);
+    const phone = String(form.phone||'').trim().slice(0,60);
+    const email = String(form.email||'').trim().slice(0,200);
+    const city = String(form.city||'').trim().slice(0,120);
+    db.prepare('UPDATE signups SET name=?, phone=?, email=?, city=?, updated_at=? WHERE id=?').run(name||row.name, phone||row.phone, email||null, city||null, now(), row.id);
+    // refresh cookie key if phone changed and no password-hash mode
+    const token = Buffer.from(row.ref + ':' + (row.password_hash ? String(row.password_hash).slice(0,16) : phone)).toString('base64url');
+    ctx.res.appendHeader('Set-Cookie', 'll_user=' + token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000');
+    redirect(ctx.res, '/my?profile=1');
   });
 
   router.post('/my/password', async (ctx) => {
