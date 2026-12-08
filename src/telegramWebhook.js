@@ -176,7 +176,7 @@ async function handleUpdate(update) {
         const openRow = db.prepare("SELECT value FROM settings WHERE key='signups_open'").get();
         const open = !openRow || openRow.value !== '0';
         await telegram.sendMessage(
-          '<b>Little Lantern Gifting Cargo admin bot</b>\n\nSignups: ' + (open ? '? OPEN' : '? CLOSED') + '\n\nTap an action, or use commands:\n/menu /open /close /pending /approved /waiting /delivered\n/approve SU-XXXXXX /deny SU-XXXXXX /deliver SU-XXXXXX',
+          '<b>Little Lantern Gifting Cargo admin bot</b>\n\nSignups: ' + (open ? '? OPEN' : '? CLOSED') + '\n\nTap an action, or use commands:\n/menu /open /close /pending /approved /waiting /delivered\n/approve SU-XXXXXX /deny SU-XXXXXX /deliver SU-XXXXXX\n/card SU-XXXXXXXX signup|pending|in_route|delivered',
           {
             chatId,
             replyMarkup: {
