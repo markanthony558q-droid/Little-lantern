@@ -16,7 +16,7 @@ jobs:
       ADMIN_EMAIL: admin@littlelantern.local
       ADMIN_PASSWORD: LL-CI-Test-Password-2026
       PORT: 3137
-      DATA_DIR: ${{ runner.temp }}/little-lantern-test-data
+      DATA_DIR: ${{ github.workspace }}/ci-data
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
