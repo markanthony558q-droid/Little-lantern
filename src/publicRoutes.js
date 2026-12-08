@@ -876,8 +876,9 @@ function register(router) {
     await telegram.sendMessage('<b>New signup (pending)</b>\nCode: <code>' + telegram.escapeHtml(ref) + '</code>\nName: ' + telegram.escapeHtml(name) + '\nPhone: ' + telegram.escapeHtml(phone) + '\nEmail: ' + telegram.escapeHtml(email||'-') + '\nCity: ' + telegram.escapeHtml(city||'-') + '\nCountry: ' + telegram.escapeHtml(country||'-') + '\nBrought by / ref: <code>' + telegram.escapeHtml(refBy || '-') + '</code>\n\nChoose an action:', {
       replyMarkup: {
         inline_keyboard: [
-          [{ text: 'Approve', callback_data: 'signup:approve:' + ref }, { text: 'Pending/Waiting', callback_data: 'signup:wait:' + ref }],
-          [{ text: 'Deny', callback_data: 'signup:deny:' + ref }, { text: 'Pending list', callback_data: 'signup:list' }]
+          [{ text: '✅ Approve', callback_data: 'signup:approve:' + ref }, { text: '⏳ Waiting', callback_data: 'signup:wait:' + ref }],
+          [{ text: '❌ Deny', callback_data: 'signup:deny:' + ref }, { text: '📋 Pending list', callback_data: 'signup:list' }],
+          [{ text: '✖ Cancel / Minimise', callback_data: 'admin:cancel' }]
         ]
       }
     });
