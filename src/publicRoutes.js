@@ -631,6 +631,8 @@ function register(router) {
 <section class="section"><div class="wrap">
   <h1>Log in to your dashboard</h1>
   ${ctx.query.verified==='1' ? '<div class="notice"><strong>Email verified.</strong> Your account will activate after the Little Lantern team approves your registration.</div>' : ''}
+  ${ctx.query.resent==='1' ? '<div class="notice">A verification email has been sent if the signup code and email match an unverified account.</div>' : ''}
+  ${ctx.query.resent==='wait' ? '<div class="notice">Please wait a minute before requesting another verification email.</div>' : ''}
   ${ctx.query.err==='email' ? '<div class="notice notice-error">Please verify the email link we sent before logging in.</div>' : ''}
   ${ctx.query.err==='approval' || ctx.query.pending==='1' ? '<div class="notice">Your registration is still awaiting admin approval. You can check your status using your signup code.</div>' : ''}
   ${ctx.query.err==='verify' ? '<div class="notice notice-error">That verification link is invalid or expired. Contact support to request a new one.</div>' : ''}
@@ -649,8 +651,42 @@ function register(router) {
   <p class="muted">If you were logged out unexpectedly, the free server may have restarted. Just log in again and refresh the page.</p>
   <p class="muted">If you have any problem retrieving your details, kindly contact our customer support.</p>
   <p><a class="btn btn-sm" href="/support">Contact customer support</a></p>
+  <div class="panel">
+    <h2>Resend email verification</h2>
+    <form method="post" action="/signup/resend-verification">
+      <label for="resend_ref">Signup code</label><input id="resend_ref" name="ref" type="text" placeholder="SU-XXXXXX" required>
+      <label for="resend_email">Email address</label><input id="resend_email" name="email" type="email" required>
+      <button class="btn btn-sm" type="submit">Send verification link</button>
+    </form>
+  </div>
 </div></section>`;
     sendHtml(ctx.res, 200, layout({ locale: ctx.locale, t: ctx.t, body, langLinks: ctx.langLinks, active: 'signup' }));
+  });
+
+  router.post('/signup/resend-verification', async (ctx) => {
+    const form = parseForm(await readBody(ctx.req, 16 * 1024));
+    const ref = String(form.ref || '').trim().toUpperCase();
+    const email = String(form.email || '').trim().toLowerCase();
+    const row = db.prepare('SELECT id, ref, name, email, email_verified_at, email_verify_sent_at FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref);
+    if (row && row.email && row.email.toLowerCase() === email && !row.email_verified_at) {
+      const sentAt = row.email_verify_sent_at ? Date.parse(row.email_verify_sent_at) : 0;
+      if (Date.now() - sentAt < 60 * 1000) return redirect(ctx.res, '/signup/login?resent=wait');
+      const token = crypto.randomBytes(32).toString('base64url');
+      const tokenHash = auth.sha256(token);
+      const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+      db.prepare('UPDATE signups SET email_verify_token_hash=?, email_verify_expires_at=?, email_verify_sent_at=?, updated_at=? WHERE id=?')
+        .run(tokenHash, expiresAt, now(), now(), row.id);
+      const baseUrl = (process.env.BASE_URL || (ctx.req.headers.host ? 'https://' + ctx.req.headers.host : '')).replace(/\/+$/, '');
+      const verifyUrl = baseUrl + '/signup/verify?token=' + encodeURIComponent(token);
+      const result = await mailer.sendTransactional({
+        to: email,
+        subject: 'Verify your Little Lantern membership email',
+        text: ['Hello ' + (row.name || 'member') + ',', '', 'Verify your email address using this link (valid for 24 hours):', verifyUrl].join('\n'),
+        html: '<p>Hello ' + esc(row.name || 'member') + ',</p><p>Verify your email address using the link below. It is valid for 24 hours.</p><p><a href="' + esc(verifyUrl) + '">Verify my email</a></p>'
+      });
+      if (!result.ok) console.warn('[signup] verification resend failed:', result.error || 'email provider unavailable');
+    }
+    redirect(ctx.res, '/signup/login?resent=1');
   });
 
   router.post('/signup/login', async (ctx) => {
@@ -943,6 +979,7 @@ function register(router) {
       text: ['Hello ' + name + ',', '', 'Please verify your email address to continue your Little Lantern membership registration. This link expires in 24 hours:', verificationUrl, '', 'Your signup code is ' + ref + '. Keep it private.'].join('\n'),
       html: '<p>Hello ' + esc(name) + ',</p><p>Please verify your email address to continue your Little Lantern membership registration. This link expires in 24 hours.</p><p><a href="' + esc(verificationUrl) + '">Verify my email</a></p><p>Your signup code is <strong>' + esc(ref) + '</strong>.</p>'
     });
+    if (emailResult.ok) db.prepare('UPDATE signups SET email_verify_sent_at=? WHERE ref=?').run(now(), ref);
     await telegram.sendMessage('<b>New membership signup (pending)</b>\\nCode: <code>' + telegram.escapeHtml(ref) + '</code>\\nName: ' + telegram.escapeHtml(name) + '\\nPhone: ' + telegram.escapeHtml(phone) + '\\nEmail: ' + telegram.escapeHtml(email) + '\\nCity: ' + telegram.escapeHtml(city||'-') + '\\nCountry: ' + telegram.escapeHtml(country||'-') + '\\nBrought by / ref: <code>' + telegram.escapeHtml(refBy || '-') + '</code>\\nEmail verification email: ' + (emailResult.ok ? 'sent' : 'not configured / failed') + '\\n\\nChoose an action:', {
       replyMarkup: {
         inline_keyboard: [
