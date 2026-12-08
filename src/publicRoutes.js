@@ -8,6 +8,7 @@ const whatsapp = require('./whatsapp');
 const visitors = require('./visitors');
 const hours = require('./hours');
 const auth = require('./auth');
+const marketers = require('./marketers');
 
 /* ------------------------------------------------------------------ *
  * Destination queries (locale with English fallback)
@@ -547,17 +548,29 @@ function register(router) {
     sendHtml(ctx.res, 200, layout({ locale, t, body, langLinks: ctx.langLinks, active: 'support' }));
   });
 
+    router.get('/m/:code', (ctx) => {
+      const row = marketers.getByCode(ctx.params.code);
+      if (row && row.active) {
+        marketers.recordClick(row.id);
+        return redirect(ctx.res, '/signup?ref=' + encodeURIComponent(row.code));
+      }
+      redirect(ctx.res, '/signup');
+    });
+
     router.get('/signup', (ctx) => {
     const { locale, t } = ctx;
     const open = (function(){ try { return (require('./db').getDb().prepare("SELECT value FROM settings WHERE key='signups_open'").get() || {}).value !== '0'; } catch { return true; } })();
     const sent = ctx.query.sent === '1';
     const ref = String(ctx.query.ref || '').trim();
+    const marketerRef = marketers.getByCode(ref);
+    const invitedBy = marketerRef && marketerRef.active ? marketerRef : null;
     const body = `
 <section class="section">
   <div class="wrap">
     <h1>Sign up for a gift</h1>
     <p class="lead">Register your family. We confirm details before anything is sent. No fees, ever.</p>
     ${!open ? '<div class="notice"><strong>Signups are paused right now.</strong> Please check back soon.</div>' : ''}
+    ${invitedBy ? `<div class="notice"><strong>Invited by ${esc(invitedBy.name)}.</strong> Your signup will be linked to this marketer.</div>` : ''}
     ${sent ? '<div class="notice"><strong>Thank you - your signup was received.</strong><p>Your signup code: <span class="mono" style="font-size:1.2rem;">'+esc(ref)+'</span></p><p>Keep this code safe. Use it with the password you created to log in to your dashboard.</p><p><a class="btn" href="/signup/login">Log in to your dashboard</a> <a class="btn btn-outline" href="/signup/status?ref='+encodeURIComponent(ref)+'">Check status</a></p></div>' : ''}
     <div class="panel">
       <form method="post" action="/signup">
@@ -871,9 +884,15 @@ function register(router) {
     const ts = now();
     const pw = auth.hashPassword(password);
     const refBy = String(form.ref_code || form.ref || ctx.query.ref || '').trim().toUpperCase().slice(0,40) || null;
-    db.prepare(`INSERT INTO signups (ref,name,phone,email,city,country,locale,status,created_at,updated_at,password_salt,password_hash,ref_code) VALUES (?,?,?,?,?,?,?,'pending',?,?,?,?,?)`)
-      .run(ref,name,phone,email||null,city||null,country||null,ctx.locale,ts,ts,pw.salt,pw.hash,refBy);
-    await telegram.sendMessage('<b>New signup (pending)</b>\nCode: <code>' + telegram.escapeHtml(ref) + '</code>\nName: ' + telegram.escapeHtml(name) + '\nPhone: ' + telegram.escapeHtml(phone) + '\nEmail: ' + telegram.escapeHtml(email||'-') + '\nCity: ' + telegram.escapeHtml(city||'-') + '\nCountry: ' + telegram.escapeHtml(country||'-') + '\nBrought by / ref: <code>' + telegram.escapeHtml(refBy || '-') + '</code>\n\nChoose an action:', {
+    const refInfo = marketers.classifyReferral(refBy);
+    const marketerId = refInfo.type === 'marketer' && refInfo.marketer ? refInfo.marketer.id : null;
+    const referralType = refInfo.type || null;
+    db.prepare(`INSERT INTO signups (ref,name,phone,email,city,country,locale,status,created_at,updated_at,password_salt,password_hash,ref_code,marketer_id,referral_type) VALUES (?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?)`)
+      .run(ref,name,phone,email||null,city||null,country||null,ctx.locale,ts,ts,pw.salt,pw.hash,refBy,marketerId,referralType);
+    const broughtBy = refInfo.marketer
+      ? refInfo.code + ' (marketer: ' + refInfo.marketer.name + ')'
+      : refBy || '-';
+    await telegram.sendMessage('<b>New signup (pending)</b>\nCode: <code>' + telegram.escapeHtml(ref) + '</code>\nName: ' + telegram.escapeHtml(name) + '\nPhone: ' + telegram.escapeHtml(phone) + '\nEmail: ' + telegram.escapeHtml(email||'-') + '\nCity: ' + telegram.escapeHtml(city||'-') + '\nCountry: ' + telegram.escapeHtml(country||'-') + '\nBrought by / ref: <code>' + telegram.escapeHtml(broughtBy) + '</code>\n\nChoose an action:', {
       replyMarkup: {
         inline_keyboard: [
           [{ text: '✅ Approve', callback_data: 'signup:approve:' + ref }, { text: '⏳ Waiting', callback_data: 'signup:wait:' + ref }],
