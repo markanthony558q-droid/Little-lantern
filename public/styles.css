@@ -559,3 +559,5 @@ label.check input { width: auto; }
 .card-photo-mm{background-image:linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.25)),url('https://images.unsplash.com/photo-1548013146-72479768bada?auto=format&fit=crop&w=1200&q=80');}
 .card-photo-id{background-image:linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.25)),url('https://images.unsplash.com/photo-1537996194471-e657df975ab4?auto=format&fit=crop&w=1200&q=80');}
 .card-photo-vn{background-image:linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.25)),url('https://images.unsplash.com/photo-1528127269322-539801943592?auto=format&fit=crop&w=1200&q=80');}
+
+.qr-desktop-only{display:none;}@media(min-width:700px){.qr-desktop-only{display:block;}} .contact-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-top:12px;} .contact-card{border:1px solid #eadcc5;border-radius:14px;padding:14px;background:#fffaf2;}

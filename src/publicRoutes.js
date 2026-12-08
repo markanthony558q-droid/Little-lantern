@@ -500,8 +500,18 @@ function register(router) {
     <div class="panel">
       <h2>${esc(t(locale, 'support.channels'))}</h2>
       <p class="muted"><strong>WhatsApp:</strong> for Asians abroad / Europe customers. <strong>LINE:</strong> for Asians in Asia.</p>
-      ${channelButtons}
-      ${lineId ? `<div class="panel" style="margin-top:12px;"><p><strong>LINE (Asians in Asia)</strong></p><p class="muted">LINE ID/link: <span class="mono">${esc(lineId)}</span></p><p><a class="btn btn-sm" href="${esc(/^https?:\/\//i.test(lineId) ? lineId : 'https://line.me/ti/p/' + encodeURIComponent(lineId))}" target="_blank" rel="noopener">Open LINE</a></p><p class="muted">Scan/open on your phone:</p><img src="https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(/^https?:\/\//i.test(lineId) ? lineId : 'https://line.me/ti/p/' + lineId)}" alt="LINE QR" width="180" height="180" style="border-radius:12px;border:1px solid #eadcc5;background:#fff;"></div>` : ''}
+      <div class="contact-cards">
+        <div class="contact-card">
+          <p><strong>WhatsApp</strong></p>
+          <p class="muted">For Asians abroad / Europe customers.</p>
+          ${waNumber ? `<p><a class="btn btn-sm btn-whatsapp" href="${esc(whatsapp.chatLink(waNumber,'Hello Little Lantern, I need help with my gift/signup.'))}" target="_blank" rel="noopener">Open WhatsApp</a></p><div class="qr-desktop-only"><p class="muted small">Scan on PC:</p><img loading="lazy" src="https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(whatsapp.chatLink(waNumber,'Hello Little Lantern'))}" alt="WhatsApp QR" width="160" height="160" style="border-radius:12px;border:1px solid #eadcc5;background:#fff;"></div>` : '<p class="muted">WhatsApp link will be added soon.</p>'}
+        </div>
+        <div class="contact-card">
+          <p><strong>LINE</strong></p>
+          <p class="muted">For Asians in Asia.</p>
+          ${lineId ? `<p><a class="btn btn-sm btn-line" href="${esc(/^https?:\/\//i.test(lineId) ? lineId : 'https://line.me/ti/p/' + encodeURIComponent(lineId))}" target="_blank" rel="noopener">Open LINE</a></p><div class="qr-desktop-only"><p class="muted small">Scan on PC:</p><img loading="lazy" src="https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(/^https?:\/\//i.test(lineId) ? lineId : 'https://line.me/ti/p/' + lineId)}" alt="LINE QR" width="160" height="160" style="border-radius:12px;border:1px solid #eadcc5;background:#fff;"></div>` : '<p class="muted">LINE link will be added soon.</p>'}
+        </div>
+      </div>
       <div class="notice"><strong>${esc(t(locale, 'support.nofee_note'))}</strong></div>
     </div>
 
