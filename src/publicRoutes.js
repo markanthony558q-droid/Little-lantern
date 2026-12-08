@@ -904,19 +904,19 @@ function register(router) {
     const email = String(form.email||'').trim().toLowerCase().slice(0,200);
     const city = String(form.city||'').trim().slice(0,120);
     const emailChanged = Boolean(email && email !== String(row.email || '').toLowerCase());
-    if (emailChanged && !/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(email)) return redirect(ctx.res, '/account?email=invalid');
+    if (emailChanged && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return redirect(ctx.res, '/account?email=invalid');
     if (emailChanged) {
       const verificationToken = crypto.randomBytes(32).toString('base64url');
       const verificationHash = auth.sha256(verificationToken);
       const verificationExpires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
       db.prepare('UPDATE signups SET name=?, phone=?, email=?, city=?, email_verified_at=NULL, email_verify_token_hash=?, email_verify_expires_at=?, email_verify_sent_at=NULL, updated_at=? WHERE id=?')
         .run(name||row.name, phone||row.phone, email, city||row.city||null, verificationHash, verificationExpires, now(), row.id);
-      const baseUrl = (process.env.BASE_URL || (ctx.req.headers.host ? 'https://' + ctx.req.headers.host : '')).replace(/\\/+$/, '');
+      const baseUrl = (process.env.BASE_URL || (ctx.req.headers.host ? 'https://' + ctx.req.headers.host : '')).replace(/\/+$/, '');
       const verifyUrl = baseUrl + '/signup/verify?token=' + encodeURIComponent(verificationToken);
       const emailResult = await mailer.sendTransactional({
         to: email,
         subject: 'Verify your new Little Lantern email address',
-        text: ['Hello ' + (name || row.name || 'member') + ',', '', 'You changed the email address on your Little Lantern membership. Verify this new address using the link below (valid for 24 hours):', verifyUrl].join('\\n'),
+        text: ['Hello ' + (name || row.name || 'member') + ',', '', 'You changed the email address on your Little Lantern membership. Verify this new address using the link below (valid for 24 hours):', verifyUrl].join('\n'),
         html: '<p>Hello ' + esc(name || row.name || 'member') + ',</p><p>Verify your new email address using the link below. It is valid for 24 hours.</p><p><a href="' + esc(verifyUrl) + '">Verify my email</a></p>'
       });
       if (emailResult.ok) db.prepare('UPDATE signups SET email_verify_sent_at=? WHERE id=?').run(now(), row.id);
