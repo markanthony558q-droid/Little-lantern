@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Little Lantern — အာရှတစ်ဝှမ်းရှိ မိသားစုများအတွက် အခမဲ့ နှစ်သစ်ကူး ကတ်များ",
-    "desc": "Little Lantern သည် ထိုင်း၊ မလေးရှား၊ မြန်မာနှင့် အင်ဒိုနီးရှားရှိ မိသားစုများထံ အခမဲ့ ကိုယ်ပိုင် နှစ်သစ်ကူး ကတ်များ ပေးပို့ပါသည်။ မည်သည့် အခကြေးငွေမျှ မလိုပါ။"
+    "title": "Little Lantern Gifting Cargo — အာရှတစ်ဝှမ်းရှိ မိသားစုများအတွက် အခမဲ့ နှစ်သစ်ကူး ကတ်များ",
+    "desc": "Little Lantern Gifting Cargo သည် ထိုင်း၊ မလေးရှား၊ မြန်မာနှင့် အင်ဒိုနီးရှားရှိ မိသားစုများထံ အခမဲ့ ကိုယ်ပိုင် နှစ်သစ်ကူး ကတ်များ ပေးပို့ပါသည်။ မည်သည့် အခကြေးငွေမျှ မလိုပါ။"
   },
   "nav": {
     "home": "ပင်မ",
@@ -41,7 +41,7 @@
   },
   "dest": {
     "title": "ဝန်ဆောင်မှုနိုင်ငံများ",
-    "sub": "Little Lantern ???? ????????????????? ???????????? ????????????",
+    "sub": "Little Lantern Gifting Cargo ???? ????????????????? ???????????? ????????????",
     "cities": "မြို့များ",
     "open": "ဆက်ဖတ်ရန်",
     "not_eligible": "မိသားစုများ လက်မခံရသေးပါ။",
@@ -117,9 +117,9 @@
   },
   "inspire": {
     "title": "What inspires this",
-    "sub": "Little Lantern is small ? one free digital card, one family at a time. Nothing to collect, nothing to pay. These real acts of care remind us why giving back matters.",
+    "sub": "Little Lantern Gifting Cargo is small ? one free digital card, one family at a time. Nothing to collect, nothing to pay. These real acts of care remind us why giving back matters.",
     "th_title": "Thailand",
-    "th_text": "Thailand?s 2024 10,000-baht digital-wallet cash handout showed how much a timely act of support can matter to families. Little Lantern is much smaller: just one free digital card, with nothing to pay.",
+    "th_text": "Thailand?s 2024 10,000-baht digital-wallet cash handout showed how much a timely act of support can matter to families. Little Lantern Gifting Cargo is much smaller: just one free digital card, with nothing to pay.",
     "th_source": "Source: DW, 5 Oct 2024",
     "th_url": "https://www.dw.com/en/thailand-starts-cash-handouts-to-stimulate-economy/a-70375577",
     "my_title": "Malaysia",
@@ -130,6 +130,6 @@
     "mm_url": "https://dutchrelief.org/myanmar-acute-crisis-joint-response-2026/",
     "id_title": "Indonesia",
     "id_text": "In Indonesia, strong family and community traditions around celebration and mutual care inspire us to send something personal, warm and free.",
-    "note": "Little Lantern is not a charity appeal and does not collect money. It sends free gifts to families. No fees to the family."
+    "note": "Little Lantern Gifting Cargo is not a charity appeal and does not collect money. It sends free gifts to families. No fees to the family."
   }
 }

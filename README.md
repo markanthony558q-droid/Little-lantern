@@ -1,4 +1,4 @@
-# 🏮 Little Lantern
+# 🏮 Little Lantern Gifting Cargo
 
 A small, honest gift-card service for families in Thailand, Malaysia, Myanmar and Indonesia.
 
@@ -164,7 +164,7 @@ Outbound email is free-tier only and **off by default**:
 
 ```powershell
 EMAIL_ENABLED=true
-EMAIL_FROM="Little Lantern <you@example.com>"
+EMAIL_FROM="Little Lantern Gifting Cargo <you@example.com>"
 EMAIL_REPLY_TO=you@example.com
 BREVO_API_KEY=...        # 300/day free, verified sender, no domain needed
 ```

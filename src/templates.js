@@ -7,7 +7,12 @@ const { escapeHtml: esc } = require('./telegram');
 const hours = require('./hours');
 const whatsapp = require('./whatsapp');
 
-const SITE_NAME = process.env.SITE_NAME || 'Little Lantern';
+const DEFAULT_SITE_NAME = 'Little Lantern Gifting Cargo';
+const LEGACY_SITE_NAMES = new Set(['Little Lantern', 'LittleLantern']);
+const SITE_NAME = (() => {
+  const fromEnv = String(process.env.SITE_NAME || '').trim();
+  return !fromEnv || LEGACY_SITE_NAMES.has(fromEnv) ? DEFAULT_SITE_NAME : fromEnv;
+})();
 const CAMPAIGN = process.env.CAMPAIGN || 'Chinese New Year 2027';
 
 /**

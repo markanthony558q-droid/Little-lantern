@@ -1,4 +1,4 @@
-﻿# Little Lantern template
+﻿# Little Lantern Gifting Cargo template
 
 This repo is the saved template.
 

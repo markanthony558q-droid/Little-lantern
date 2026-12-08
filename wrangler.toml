@@ -10,14 +10,14 @@ binding = "ASSETS"
 [[d1_databases]]
 binding = "DB"
 database_name = "little-lantern-db"
-database_id = "TODO_REPLACE_AFTER_CREATE"
+database_id = "9b8aa33a-3704-4543-8599-275ebb65b473"
 
 [[r2_buckets]]
 binding = "GIFTS"
 bucket_name = "little-lantern-gifts"
 
 [vars]
-SITE_NAME = "Little Lantern"
+SITE_NAME = "Little Lantern Gifting Cargo"
 CAMPAIGN = "Chinese New Year 2027"
 EMAIL_ENABLED = "false"
 VISITOR_PINGS = "1"

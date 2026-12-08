@@ -180,22 +180,22 @@ function register(router) {
 
 <section class="section about-band" id="about-us">
   <div class="wrap">
-    <p class="eyebrow eyebrow-dark">About LittleLantern</p>
-    <h2>Brighten every moment with LittleLantern</h2>
-    <p class="lead">Brighten every moment with LittleLantern, your trusted gifting and cargo partner. Sign up this December and receive a complimentary gift for you and your family at no cost?our way of welcoming you to a smarter, more thoughtful way to give. Whether you?re celebrating a client, rewarding your team, or surprising someone special, LittleLantern makes gifting easy, memorable, and beautifully delivered.</p>
+    <p class="eyebrow eyebrow-dark">About Little Lantern Gifting Cargo</p>
+    <h2>Brighten every moment with Little Lantern Gifting Cargo</h2>
+    <p class="lead">Brighten every moment with Little Lantern Gifting Cargo, your trusted gifting and cargo partner. Sign up this December and receive a complimentary gift for you and your family at no cost?our way of welcoming you to a smarter, more thoughtful way to give. Whether you?re celebrating a client, rewarding your team, or surprising someone special, Little Lantern Gifting Cargo makes gifting easy, memorable, and beautifully delivered.</p>
 
     <div class="grid" style="margin-top:18px;">
-      <div class="card fade-up"><div class="service-icon">🎁</div><h3>A Free Gift for You and Your Family</h3><p>Join the LittleLantern community this December and receive a free gift for you and your family at no cost. It?s a simple way to experience the quality, care, and attention we put into every package.</p></div>
+      <div class="card fade-up"><div class="service-icon">🎁</div><h3>A Free Gift for You and Your Family</h3><p>Join the Little Lantern Gifting Cargo community this December and receive a free gift for you and your family at no cost. It?s a simple way to experience the quality, care, and attention we put into every package.</p></div>
       <div class="card fade-up"><div class="service-icon">?</div><h3>Thoughtful Gifts for Every Occasion</h3><p>From client appreciation and employee recognition to birthdays, farewells, and milestone celebrations, our curated gift options are chosen to leave a lasting impression.</p></div>
       <div class="card fade-up"><div class="service-icon">🚢</div><h3>Gifting Backed by Reliable Cargo &amp; Delivery</h3><p>As a dedicated gifting and cargo company, we handle packaging and delivery with care?ensuring your gifts arrive safely, on time, and in perfect condition, near or far.</p></div>
     </div>
     <div class="grid" style="margin-top:18px;">
       <div class="card fade-up"><div class="service-icon">💎</div><h3>Luxury Meets Practicality</h3><p>Our selections blend elegance with everyday usefulness. From premium keepsakes and branded items to practical essentials, we offer gifts people will truly value and remember.</p></div>
-      <div class="card fade-up"><div class="service-icon">?</div><h3>Simple, Stress-Free Experience</h3><p>Signing up is quick and easy. Once you?re in, LittleLantern makes it simple to choose, send, and track your gifts?giving you a smooth experience from selection to delivery.</p></div>
-      <div class="card fade-up"><div class="service-icon">🤝</div><h3>Why Choose LittleLantern?</h3><p>LittleLantern combines the warmth of thoughtful gifting with the reliability of a cargo service you can trust. Every gift is handled with care, and every delivery is made with purpose.</p></div>
+      <div class="card fade-up"><div class="service-icon">?</div><h3>Simple, Stress-Free Experience</h3><p>Signing up is quick and easy. Once you?re in, Little Lantern Gifting Cargo makes it simple to choose, send, and track your gifts?giving you a smooth experience from selection to delivery.</p></div>
+      <div class="card fade-up"><div class="service-icon">🤝</div><h3>Why Choose Little Lantern Gifting Cargo?</h3><p>Little Lantern Gifting Cargo combines the warmth of thoughtful gifting with the reliability of a cargo service you can trust. Every gift is handled with care, and every delivery is made with purpose.</p></div>
     </div>
     <div class="notice panel" style="margin-top:18px;text-align:center;">
-      <strong>Sign up with LittleLantern this December and receive your free gift for you and your family at no cost?because every great connection deserves a bright beginning.</strong>
+      <strong>Sign up with Little Lantern Gifting Cargo this December and receive your free gift for you and your family at no cost?because every great connection deserves a bright beginning.</strong>
     </div>
   </div>
 </section>
@@ -216,8 +216,8 @@ function register(router) {
         <p>Community gift event with simple check-in, confirmation, and happy delivery.</p>
       </article>
       <article class="card fade-up">
-        <img class="card-photo" src="${esc(hs('give3_img','/assets/my.jpg'))}" alt="${esc(hs('give3_title','Little Lantern gift package'))}" loading="eager" style="height:220px;object-fit:cover;width:100%;display:block;">
-        <h3>${esc(hs('give3_title','Little Lantern gift package'))}</h3>
+        <img class="card-photo" src="${esc(hs('give3_img','/assets/my.jpg'))}" alt="${esc(hs('give3_title','Little Lantern Gifting Cargo gift package'))}" loading="eager" style="height:220px;object-fit:cover;width:100%;display:block;">
+        <h3>${esc(hs('give3_title','Little Lantern Gifting Cargo gift package'))}</h3>
         <p>Carefully selected gift packages for families, with tracking and support.</p>
       </article>
       <article class="card fade-up">
@@ -504,7 +504,7 @@ function register(router) {
         <div class="contact-card">
           <p><strong>WhatsApp</strong></p>
           <p class="muted">For Asians abroad / Europe customers.</p>
-          ${waNumber ? `<p><a class="btn btn-sm btn-whatsapp" href="${esc(whatsapp.chatLink(waNumber,'Hello Little Lantern, I need help with my gift/signup.'))}" target="_blank" rel="noopener">Open WhatsApp</a></p><div class="qr-desktop-only"><p class="muted small">Scan on PC:</p><img loading="lazy" src="https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(whatsapp.chatLink(waNumber,'Hello Little Lantern'))}" alt="WhatsApp QR" width="160" height="160" style="border-radius:12px;border:1px solid #eadcc5;background:#fff;"></div>` : '<p class="muted">WhatsApp link will be added soon.</p>'}
+          ${waNumber ? `<p><a class="btn btn-sm btn-whatsapp" href="${esc(whatsapp.chatLink(waNumber,'Hello Little Lantern Gifting Cargo, I need help with my gift/signup.'))}" target="_blank" rel="noopener">Open WhatsApp</a></p><div class="qr-desktop-only"><p class="muted small">Scan on PC:</p><img loading="lazy" src="https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(whatsapp.chatLink(waNumber,'Hello Little Lantern Gifting Cargo'))}" alt="WhatsApp QR" width="160" height="160" style="border-radius:12px;border:1px solid #eadcc5;background:#fff;"></div>` : '<p class="muted">WhatsApp link will be added soon.</p>'}
         </div>
         <div class="contact-card">
           <p><strong>LINE</strong></p>
@@ -712,7 +712,7 @@ function register(router) {
     <label>Your unique link</label>
     <input type="text" readonly value="${esc(shareLink)}">
     <div class="form-actions" style="margin-top:10px;">
-      <a class="btn btn-sm" href="https://wa.me/?text=${encodeURIComponent('Join Little Lantern and check your gift progress: ' + shareLink)}" target="_blank" rel="noopener">Share link</a>
+      <a class="btn btn-sm" href="https://wa.me/?text=${encodeURIComponent('Join Little Lantern Gifting Cargo and check your gift progress: ' + shareLink)}" target="_blank" rel="noopener">Share link</a>
     </div>
     <p class="small muted" style="margin-top:8px;">Share this with family and friends. Their signup should include your code: <span class="mono">${esc(row.ref)}</span></p>
   </div>

@@ -20,8 +20,11 @@ const crypto = require('node:crypto');
 const { db, now } = require('./db');
 
 const BASE_URL = (process.env.BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
-const SITE = process.env.SITE_NAME || 'Little Lantern';
-const FROM = process.env.EMAIL_FROM || 'Little Lantern <no-reply@localhost>';
+const DEFAULT_SITE = 'Little Lantern Gifting Cargo';
+const legacyNames = new Set(['Little Lantern', 'LittleLantern']);
+const envSite = String(process.env.SITE_NAME || '').trim();
+const SITE = !envSite || legacyNames.has(envSite) ? DEFAULT_SITE : envSite;
+const FROM = process.env.EMAIL_FROM || `${DEFAULT_SITE} <no-reply@localhost>`;
 const REPLY_TO = process.env.EMAIL_REPLY_TO || process.env.SUPPORT_EMAIL || '';
 const DAILY_CAP = Number(process.env.EMAIL_DAILY_CAP || 250);
 

@@ -11,7 +11,7 @@
  * Requires ADMIN_EMAIL / ADMIN_PASSWORD to match an existing admin.
  */
 
-const BASE = (process.argv[2] || 'http://localhost:3000').replace(/\/+$/, '');
+const BASE = (process.argv[2] || process.env.BASE_URL || `http://localhost:${process.env.PORT || 3000}`).replace(/\/+$/, '');
 const EMAIL = process.env.ADMIN_EMAIL || 'admin@littlelantern.local';
 const PASSWORD = process.env.ADMIN_PASSWORD || '';
 
@@ -67,7 +67,7 @@ async function main() {
 
   res = await fetch(`${BASE}/?lang=id`);
   const id = await res.text();
-  check('?lang=id renders Indonesian', id.includes('Kartu tahun baru gratis'));
+  check('?lang=id renders Indonesian', id.includes('Berbagi kembali, satu keluarga pada satu waktu.'));
 
   res = await fetch(`${BASE}/assets/styles.css`);
   check('stylesheet served', res.status === 200 && (res.headers.get('content-type') || '').includes('text/css'));

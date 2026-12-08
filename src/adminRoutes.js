@@ -118,12 +118,12 @@ function loginPage({ error = null, email = '' } = {}) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Admin sign in Â· Little Lantern</title>
+  <title>Admin sign in Â· Little Lantern Gifting Cargo</title>
   <link rel="stylesheet" href="${stylesHref()}">
 </head>
 <body>
 <div class="wrap login-wrap">
-  <h1>ðŸ® Little Lantern</h1>
+  <h1>ðŸ® Little Lantern Gifting Cargo</h1>
   <div class="panel">
     <h2>Admin sign in</h2>
     ${error ? `<div class="notice notice-error">${esc(error)}</div>` : ''}
@@ -1636,7 +1636,7 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
     const keys = ['site_name','campaign','support_whatsapp','support_line','support_telegram','support_email','signups_open','visitor_pings','home_hero_title','home_hero_sub','home_cta','home_markets_sub','give1_title','give1_img','give2_title','give2_img','give3_title','give3_img'];
     const vals = {};
     for (const k of keys) { const row = db.prepare('SELECT value FROM settings WHERE key=?').get(k); vals[k]=row?row.value:''; }
-    if(vals.site_name==='') vals.site_name = process.env.SITE_NAME||'Little Lantern';
+    if(vals.site_name==='') vals.site_name = process.env.SITE_NAME||'Little Lantern Gifting Cargo';
     if(vals.campaign==='') vals.campaign = process.env.CAMPAIGN||'Chinese New Year 2027';
     if(vals.support_whatsapp==='') vals.support_whatsapp = process.env.SUPPORT_WHATSAPP||'';
     if(vals.support_line==='') vals.support_line = process.env.SUPPORT_LINE||'';
@@ -1667,7 +1667,7 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
         <label>Post 1 image URL</label><input name="give1_img" value="${esc(vals.give1_img||'https://images.unsplash.com/photo-1512446733611-9099a758e0e2?auto=format&fit=crop&w=900&q=80')}">
         <label>Post 2 title</label><input name="give2_title" value="${esc(vals.give2_title||'Checklist event giveaway')}">
         <label>Post 2 image URL</label><input name="give2_img" value="${esc(vals.give2_img||'https://images.unsplash.com/photo-1511578314322-379afb476865?auto=format&fit=crop&w=900&q=80')}">
-        <label>Post 3 title</label><input name="give3_title" value="${esc(vals.give3_title||'Little Lantern gift package')}">
+        <label>Post 3 title</label><input name="give3_title" value="${esc(vals.give3_title||'Little Lantern Gifting Cargo gift package')}">
         <label>Post 3 image URL</label><input name="give3_img" value="${esc(vals.give3_img||'https://images.unsplash.com/photo-1513201099705-a9746e1e201f?auto=format&fit=crop&w=900&q=80')}">
         <div class="form-actions"><button class="btn" type="submit">Save settings</button></div>
       </form>

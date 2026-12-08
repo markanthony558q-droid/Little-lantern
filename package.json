@@ -2,7 +2,7 @@
   "name": "little-lantern",
   "version": "0.1.0",
   "private": true,
-  "description": "Little Lantern — free personalised New Year cards for families across Asia. No fees, no parcels, no prizes.",
+  "description": "Little Lantern Gifting Cargo — free personalised New Year cards for families across Asia. No fees, no parcels, no prizes.",
   "type": "commonjs",
   "engines": {
     "node": ">=22.5.0"

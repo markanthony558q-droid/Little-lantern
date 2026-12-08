@@ -99,7 +99,7 @@ async function lookup(ip) {
   try {
     const res = await fetch(`https://ipapi.co/${encodeURIComponent(ip)}/json/`, {
       signal: AbortSignal.timeout(1800),
-      headers: { accept: 'application/json', 'user-agent': 'LittleLantern/1.0 visitor-ping' }
+      headers: { accept: 'application/json', 'user-agent': 'LittleLanternGiftingCargo/1.0 visitor-ping' }
     });
     if (!res.ok) throw new Error(`geo ${res.status}`);
     const data = await res.json();

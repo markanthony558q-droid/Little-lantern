@@ -291,6 +291,24 @@ CREATE INDEX IF NOT EXISTS idx_signups_ref ON signups(ref);
     const row = d.prepare("SELECT value FROM settings WHERE key='signups_open'").get();
     if (!row) d.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES ('signups_open','1')").run();
   } catch {}
+  // Keep the stored site name in step with the official business name.
+  try {
+    const row = d.prepare("SELECT value FROM settings WHERE key='site_name'").get();
+    const legacy = !row || row.value === 'Little Lantern' || row.value === 'LittleLantern';
+    if (legacy) {
+      d.prepare(
+        "INSERT INTO settings(key,value) VALUES ('site_name','Little Lantern Gifting Cargo') " +
+          "ON CONFLICT(key) DO UPDATE SET value='Little Lantern Gifting Cargo'"
+      ).run();
+    }
+  } catch {}
+  // Same for the giveaway post that used the old short brand name.
+  try {
+    d.prepare(
+      "UPDATE settings SET value='Little Lantern Gifting Cargo gift package' " +
+        "WHERE key='give3_title' AND value IN ('Little Lantern gift package','LittleLantern gift package')"
+    ).run();
+  } catch {}
   // fill optout tokens
   try {
     const missing = d.prepare('SELECT id FROM claims WHERE optout_token IS NULL').all();
@@ -402,9 +420,6 @@ const SEED_DESTINATIONS = [
 ];
 
 function seedDestinations() {
-  const count = db.prepare('SELECT COUNT(*) AS c FROM destinations').get().c;
-  if (count > 0) return;
-
   const insertDest = db.prepare(
     'INSERT INTO destinations (country_code, flag, eligible, sort_order) VALUES (?, ?, 1, ?)'
   );
@@ -414,6 +429,8 @@ function seedDestinations() {
   );
 
   for (const d of SEED_DESTINATIONS) {
+    const exists = db.prepare('SELECT id FROM destinations WHERE country_code = ?').get(d.code);
+    if (exists) continue;
     const res = insertDest.run(d.code, d.flag, d.order);
     const id = Number(res.lastInsertRowid);
     for (const locale of ['en', 'th', 'ms', 'my', 'id']) {
