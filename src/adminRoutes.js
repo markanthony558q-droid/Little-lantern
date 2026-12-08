@@ -147,12 +147,12 @@ function loginPage({ error = null, email = '' } = {}) {
  * Guard helpers
  * ------------------------------------------------------------------ */
 
-function sessionOf(ctx) {
+async function sessionOf(ctx) {
   return auth.getSession(db, ctx.cookies[SESSION_COOKIE]);
 }
 
-function requireStaff(ctx) {
-  const session = sessionOf(ctx);
+async function requireStaff(ctx) {
+  const session = await sessionOf(ctx);
   if (!session) {
     redirect(ctx.res, '/admin/login');
     return null;
@@ -175,8 +175,8 @@ function canSeePii(session) {
 function register(router) {
   /* ------------------------------ auth ------------------------------ */
 
-  router.get('/admin/login', (ctx) => {
-    if (sessionOf(ctx)) return redirect(ctx.res, '/admin');
+  router.get('/admin/login', async (ctx) => {
+    if (await sessionOf(ctx)) return redirect(ctx.res, '/admin');
     sendHtml(ctx.res, 200, loginPage());
   });
 
@@ -205,7 +205,7 @@ function register(router) {
       return sendHtml(ctx.res, 401, loginPage({ error: 'Email or password is incorrect.', email }));
     }
 
-    const session = auth.createSession(db, staff.id, ctx.ip, ctx.req.headers['user-agent']);
+    const session = await auth.createSession(db, staff.id, ctx.ip, ctx.req.headers['user-agent']);
     db.prepare('DELETE FROM login_attempts WHERE key = ?').run(key);
     db.prepare('UPDATE staff SET last_login = ? WHERE id = ?').run(now(), staff.id);
 
@@ -217,11 +217,11 @@ function register(router) {
   });
 
   router.post('/admin/logout', async (ctx) => {
-    const session = sessionOf(ctx);
+    const session = await sessionOf(ctx);
     const form = parseForm(await readBody(ctx.req, 16 * 1024));
     if (session) {
       if (csrfValid(session, form)) {
-        auth.destroySession(db, session.id);
+        await auth.destroySession(db, session.id);
         audit({ staffId: session.staff_id, action: 'logout', ip: ctx.ip });
       }
     }
@@ -230,8 +230,8 @@ function register(router) {
 
   /* ---------------------------- dashboard --------------------------- */
 
-  router.get('/admin', (ctx) => {
-    const session = requireStaff(ctx);
+  router.get('/admin', async (ctx) => {
+    const session = await requireStaff(ctx);
     if (!session) return;
 
     const counts = db.prepare('SELECT status, COUNT(*) AS c FROM claims GROUP BY status').all();
@@ -286,8 +286,8 @@ ${flash(ctx.query)}
 
   /* ----------------------------- claims ----------------------------- */
 
-  router.get('/admin/signups', (ctx) => {
-    const session = requireStaff(ctx); if (!session) return;
+  router.get('/admin/signups', async (ctx) => {
+    const session = await requireStaff(ctx); if (!session) return;
     const rows = db.prepare('SELECT * FROM signups ORDER BY id DESC LIMIT 200').all();
     const body = `
       <h1>Signups</h1>
@@ -298,8 +298,8 @@ ${flash(ctx.query)}
     sendHtml(ctx.res,200,adminPage({title:'Signups',staff:session,csrf:session.csrf,body}));
   });
 
-  router.get('/admin/signups/:id', (ctx) => {
-    const session = requireStaff(ctx); if (!session) return;
+  router.get('/admin/signups/:id', async (ctx) => {
+    const session = await requireStaff(ctx); if (!session) return;
     const row = db.prepare('SELECT * FROM signups WHERE id=?').get(Number(ctx.params.id));
     if(!row){ ctx.res.statusCode=404; return sendHtml(ctx.res,404,'Not found'); }
     const body = `
@@ -358,7 +358,7 @@ ${flash(ctx.query)}
   });
 
   router.post('/admin/signups/:id/status', async (ctx) => {
-    const session = requireStaff(ctx); if (!session) return;
+    const session = await requireStaff(ctx); if (!session) return;
     const form = parseForm(await readBody(ctx.req, 16*1024));
     if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/signups?err=CSRF+check+failed');
     const id = Number(ctx.params.id);
@@ -372,7 +372,7 @@ ${flash(ctx.query)}
   });
 
   router.post('/admin/signups/:id/temp-password', async (ctx) => {
-    const session = requireStaff(ctx); if (!session) return;
+    const session = await requireStaff(ctx); if (!session) return;
     const form = parseForm(await readBody(ctx.req, 16*1024));
     if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/signups?err=CSRF+check+failed');
     const id = Number(ctx.params.id);
@@ -385,7 +385,7 @@ ${flash(ctx.query)}
   });
 
   router.post('/admin/signups/:id/gift', async (ctx) => {
-    const session = requireStaff(ctx); if (!session) return;
+    const session = await requireStaff(ctx); if (!session) return;
     const parsed = await parseMultipart(ctx.req, 8 * 1024 * 1024);
     const csrf = parsed.fields._csrf;
     if (!csrfValid(session, { _csrf: csrf })) return redirect(ctx.res, '/admin/signups?err=CSRF+check+failed');
@@ -403,8 +403,8 @@ ${flash(ctx.query)}
     redirect(ctx.res, '/admin/signups/'+id+'?ok=Gift+uploaded');
   });
 
-  router.get('/admin/claims', (ctx) => {
-    const session = requireStaff(ctx);
+  router.get('/admin/claims', async (ctx) => {
+    const session = await requireStaff(ctx);
     if (!session) return;
 
     const filter = STATUSES.includes(ctx.query.status) ? ctx.query.status : null;
@@ -458,8 +458,8 @@ ${flash(ctx.query)}
     sendHtml(ctx.res, 200, adminPage({ title: 'Claims', staff: session, csrf: session.csrf, body }));
   });
 
-  router.get('/admin/claims/new', (ctx) => {
-    const session = requireStaff(ctx);
+  router.get('/admin/claims/new', async (ctx) => {
+    const session = await requireStaff(ctx);
     if (!session) return;
 
     const options = listDestinations('en', { onlyEligible: false })
@@ -501,7 +501,7 @@ ${flash(ctx.query)}
   });
 
   router.post('/admin/claims', async (ctx) => {
-    const session = requireStaff(ctx);
+    const session = await requireStaff(ctx);
     if (!session) return;
 
     const form = parseForm(await readBody(ctx.req, 64 * 1024));
@@ -550,8 +550,8 @@ ${flash(ctx.query)}
     redirect(ctx.res, `/admin/claims/${claimId}?ok=${encodeURIComponent('Claim created. Copy the private link below.')}`);
   });
 
-  router.get('/admin/claims/:id', (ctx) => {
-    const session = requireStaff(ctx);
+  router.get('/admin/claims/:id', async (ctx) => {
+    const session = await requireStaff(ctx);
     if (!session) return;
 
     const claim = db
@@ -680,7 +680,7 @@ ${flash(ctx.query)}
   });
 
   router.post('/admin/claims/:id', async (ctx) => {
-    const session = requireStaff(ctx);
+    const session = await requireStaff(ctx);
     if (!session) return;
 
     const form = parseForm(await readBody(ctx.req, 32 * 1024));
@@ -700,7 +700,7 @@ ${flash(ctx.query)}
   });
 
   router.post('/admin/claims/:id/tracking', async (ctx) => {
-    const session = requireStaff(ctx);
+    const session = await requireStaff(ctx);
     if (!session) return;
 
     const form = parseForm(await readBody(ctx.req, 32 * 1024));
@@ -725,7 +725,7 @@ ${flash(ctx.query)}
   });
 
   router.post('/admin/claims/:id/gift', async (ctx) => {
-    const session = requireStaff(ctx);
+    const session = await requireStaff(ctx);
     if (!session) return;
 
     const id = Number(ctx.params.id);
@@ -774,8 +774,8 @@ ${flash(ctx.query)}
 
   /* -------------------------- destinations -------------------------- */
 
-  router.get('/admin/destinations', (ctx) => {
-    const session = requireStaff(ctx);
+  router.get('/admin/destinations', async (ctx) => {
+    const session = await requireStaff(ctx);
     if (!session) return;
 
     const rows = db
@@ -819,7 +819,7 @@ ${flash(ctx.query)}
   });
 
   router.post('/admin/destinations/:id/toggle', async (ctx) => {
-    const session = requireStaff(ctx);
+    const session = await requireStaff(ctx);
     if (!session) return;
     const form = parseForm(await readBody(ctx.req, 16 * 1024));
     if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/destinations?err=CSRF+check+failed');
@@ -830,8 +830,8 @@ ${flash(ctx.query)}
     redirect(ctx.res, '/admin/destinations?ok=Destination+updated');
   });
 
-  router.get('/admin/destinations/:id', (ctx) => {
-    const session = requireStaff(ctx);
+  router.get('/admin/destinations/:id', async (ctx) => {
+    const session = await requireStaff(ctx);
     if (!session) return;
 
     const id = Number(ctx.params.id);
@@ -869,7 +869,7 @@ ${flash(ctx.query)}
   });
 
   router.post('/admin/destinations/:id', async (ctx) => {
-    const session = requireStaff(ctx);
+    const session = await requireStaff(ctx);
     if (!session) return;
 
     const id = Number(ctx.params.id);
@@ -908,8 +908,8 @@ ${flash(ctx.query)}
   const channelBadge = (channel) =>
     `<span class="badge badge-ch">${esc(CHANNEL_LABEL[channel] || channel || 'Web form')}</span>`;
 
-  router.get('/admin/messages', (ctx) => {
-    const session = requireStaff(ctx);
+  router.get('/admin/messages', async (ctx) => {
+    const session = await requireStaff(ctx);
     if (!session) return;
 
     const all = db
@@ -966,8 +966,8 @@ ${flash(ctx.query)}
     sendHtml(ctx.res, 200, adminPage({ title: 'Messages', staff: session, csrf: session.csrf, body }));
   });
 
-  router.get('/admin/messages/:key', (ctx) => {
-    const session = requireStaff(ctx);
+  router.get('/admin/messages/:key', async (ctx) => {
+    const session = await requireStaff(ctx);
     if (!session) return;
 
     const key = String(ctx.params.key || '');
@@ -1043,7 +1043,7 @@ ${
   });
 
   router.post('/admin/messages/:key/reply', async (ctx) => {
-    const session = requireStaff(ctx);
+    const session = await requireStaff(ctx);
     if (!session) return;
 
     const key = String(ctx.params.key || '');
@@ -1117,8 +1117,8 @@ ${
     return `${s.slice(0, 8)}â€¦`;
   }
 
-  router.get('/admin/visits', (ctx) => {
-    const session = requireStaff(ctx);
+  router.get('/admin/visits', async (ctx) => {
+    const session = await requireStaff(ctx);
     if (!session) return;
 
     const startOfDay = new Date();
@@ -1196,7 +1196,7 @@ ${flash(ctx.query)}
   });
 
   router.post('/admin/visits/clear', async (ctx) => {
-    const session = requireStaff(ctx);
+    const session = await requireStaff(ctx);
     if (!session) return;
     const form = parseForm(await readBody(ctx.req, 16 * 1024));
     if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/visits?err=CSRF+check+failed');
@@ -1222,8 +1222,8 @@ ${flash(ctx.query)}
     return locale ? db.prepare(sql).all(locale) : db.prepare(sql).all();
   }
 
-  router.get('/admin/email', (ctx) => {
-    const session = requireStaff(ctx);
+  router.get('/admin/email', async (ctx) => {
+    const session = await requireStaff(ctx);
     if (!session) return;
 
     const st = mailer.status();
@@ -1308,7 +1308,7 @@ ${flash(ctx.query)}
   });
 
   router.post('/admin/email', async (ctx) => {
-    const session = requireStaff(ctx);
+    const session = await requireStaff(ctx);
     if (!session) return;
 
     const form = parseForm(await readBody(ctx.req, 256 * 1024));
@@ -1406,8 +1406,8 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
 
   /* ----------------------------- exports ---------------------------- */
 
-  router.get('/admin/export/claims.csv', (ctx) => {
-    const session = requireStaff(ctx);
+  router.get('/admin/export/claims.csv', async (ctx) => {
+    const session = await requireStaff(ctx);
     if (!session) return;
 
     // Exporting a customer list is a meaningful act: it gets an audit row.
@@ -1452,8 +1452,8 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
     );
   });
 
-  router.get('/admin/export/emails.csv', (ctx) => {
-    const session = requireStaff(ctx);
+  router.get('/admin/export/emails.csv', async (ctx) => {
+    const session = await requireStaff(ctx);
     if (!session) return;
 
     audit({
@@ -1494,8 +1494,8 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
     );
   });
 
-  router.get('/admin/export/visits.csv', (ctx) => {
-    const session = requireStaff(ctx);
+  router.get('/admin/export/visits.csv', async (ctx) => {
+    const session = await requireStaff(ctx);
     if (!session) return;
 
     audit({
@@ -1541,8 +1541,8 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
     sun: 'Sunday'
   };
 
-  router.get('/admin/settings', (ctx) => {
-    const session = requireStaff(ctx); if (!session) return;
+  router.get('/admin/settings', async (ctx) => {
+    const session = await requireStaff(ctx); if (!session) return;
     const keys = ['site_name','campaign','support_whatsapp','support_line','support_telegram','support_email','signups_open','visitor_pings','home_hero_title','home_hero_sub','home_cta','home_markets_sub','give1_title','give1_img','give2_title','give2_img','give3_title','give3_img'];
     const vals = {};
     for (const k of keys) { const row = db.prepare('SELECT value FROM settings WHERE key=?').get(k); vals[k]=row?row.value:''; }
@@ -1594,7 +1594,7 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
   });
 
   router.post('/admin/telegram/setup', async (ctx) => {
-    const session = requireStaff(ctx); if (!session) return;
+    const session = await requireStaff(ctx); if (!session) return;
     const form = parseForm(await readBody(ctx.req, 16*1024));
     if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/settings?err=CSRF+check+failed');
     const base = (process.env.BASE_URL || '').replace(/\/+$/,'') || ('https://' + (ctx.req.headers.host||''));
@@ -1605,7 +1605,7 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
   });
 
   router.post('/admin/settings', async (ctx) => {
-    const session = requireStaff(ctx); if (!session) return;
+    const session = await requireStaff(ctx); if (!session) return;
     const form = parseForm(await readBody(ctx.req, 32*1024));
     if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/settings?err=CSRF+check+failed');
     for (const k of ['site_name','campaign','support_whatsapp','support_line','support_telegram','support_email','signups_open','visitor_pings','home_hero_title','home_hero_sub','home_cta','home_markets_sub','give1_title','give1_img','give2_title','give2_img','give3_title','give3_img']){
@@ -1614,8 +1614,8 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
     redirect(ctx.res, '/admin/settings?ok=Saved');
   });
 
-  router.get('/admin/hours', (ctx) => {
-    const session = requireStaff(ctx);
+  router.get('/admin/hours', async (ctx) => {
+    const session = await requireStaff(ctx);
     if (!session) return;
 
     const schedule = hours.getSchedule();
@@ -1706,7 +1706,7 @@ ${flash(ctx.query)}
   });
 
   router.post('/admin/hours', async (ctx) => {
-    const session = requireStaff(ctx);
+    const session = await requireStaff(ctx);
     if (!session) return;
 
     const form = parseForm(await readBody(ctx.req, 32 * 1024));
@@ -1757,8 +1757,8 @@ ${flash(ctx.query)}
 
   /* ---------------------------- email log -------------------------- */
 
-  router.get('/admin/emails', (ctx) => {
-    const session = requireStaff(ctx);
+  router.get('/admin/emails', async (ctx) => {
+    const session = await requireStaff(ctx);
     if (!session) return;
 
     const rows = db
@@ -1803,8 +1803,8 @@ ${flash(ctx.query)}
 
   /* ------------------------------ audit ----------------------------- */
 
-  router.get('/admin/audit', (ctx) => {
-    const session = requireStaff(ctx);
+  router.get('/admin/audit', async (ctx) => {
+    const session = await requireStaff(ctx);
     if (!session) return;
 
     const rows = db
