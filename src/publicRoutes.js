@@ -558,10 +558,10 @@ function register(router) {
 <section class="section">
   <div class="wrap">
     <h1>Sign up for a gift and membership</h1>
-    <p class="lead">Register your family. Your Little Lantern membership card is included in the delivery package. No fees, ever.</p>
+    <p class="lead">Register your family. Your Little Lantern Gifting Cargo membership card is included in the delivery package. No fees, ever.</p>
     ${ctx.query.err==='1' ? '<div class="notice notice-error">Please enter your name, phone, a valid email address and a password of at least 6 characters.</div>' : ''}
     ${!open ? '<div class="notice"><strong>Signups are paused right now.</strong> Please check back soon.</div>' : ''}
-    ${sent ? '<div class="notice"><strong>Your membership registration was received.</strong><p>Membership code: <span class="mono" style="font-size:1.2rem;">'+esc(ref)+'</span></p><p>We sent an email verification link to your email address. Verify your email and wait for the Little Lantern team to approve your registration before dashboard access is activated.</p>'+(ctx.query.mail==='setup' ? '<p class="muted">Email delivery is not configured yet. Please contact support or try again after the email service is enabled.</p>' : '')+'<p><a class="btn" href="/signup/login">Go to log in</a> <a class="btn btn-outline" href="/signup/status?ref='+encodeURIComponent(ref)+'">Check status</a></p></div>' : ''}
+    ${sent ? '<div class="notice"><strong>Your membership registration was received.</strong><p>Membership code: <span class="mono" style="font-size:1.2rem;">'+esc(ref)+'</span></p><p>We sent an email verification link to your email address. Verify your email and wait for the Little Lantern Gifting Cargo team to approve your registration before dashboard access is activated.</p>'+(ctx.query.mail==='setup' ? '<p class="muted">Email delivery is not configured yet. Please contact support or try again after the email service is enabled.</p>' : '')+'<p><a class="btn" href="/signup/login">Go to log in</a> <a class="btn btn-outline" href="/signup/status?ref='+encodeURIComponent(ref)+'">Check status</a></p></div>' : ''}
     <div class="panel">
       <form method="post" action="/signup">
         <label for="name">Full name</label>
@@ -632,7 +632,7 @@ function register(router) {
     const body = `
 <section class="section"><div class="wrap">
   <h1>Log in to your dashboard</h1>
-  ${ctx.query.verified==='1' ? '<div class="notice"><strong>Email verified.</strong> Your account will activate after the Little Lantern team approves your registration.</div>' : ''}
+  ${ctx.query.verified==='1' ? '<div class="notice"><strong>Email verified.</strong> Your account will activate after the Little Lantern Gifting Cargo team approves your registration.</div>' : ''}
   ${ctx.query.resent==='1' ? '<div class="notice">A verification email has been sent if the signup code and email match an unverified account.</div>' : ''}
   ${ctx.query.resent==='wait' ? '<div class="notice">Please wait a minute before requesting another verification email.</div>' : ''}
   ${ctx.query.err==='email' ? '<div class="notice notice-error">Please verify the email link we sent before logging in.</div>' : ''}
@@ -682,7 +682,7 @@ function register(router) {
       const verifyUrl = baseUrl + '/signup/verify?token=' + encodeURIComponent(token);
       const result = await mailer.sendTransactional({
         to: email,
-        subject: 'Verify your Little Lantern membership email',
+        subject: 'Verify your Little Lantern Gifting Cargo membership email',
         text: ['Hello ' + (row.name || 'member') + ',', '', 'Verify your email address using this link (valid for 24 hours):', verifyUrl].join('\n'),
         html: '<p>Hello ' + esc(row.name || 'member') + ',</p><p>Verify your email address using the link below. It is valid for 24 hours.</p><p><a href="' + esc(verifyUrl) + '">Verify my email</a></p>'
       });
@@ -733,11 +733,11 @@ function register(router) {
     const cardIndex = cardStages.findIndex(x => x.key === cardStatus);
     const membershipCard = `
   <div class="panel" id="membership-card">
-    <h2>Your Little Lantern membership card</h2>
+    <h2>Your Little Lantern Gifting Cargo membership card</h2>
     <p class="muted">Your physical membership card is included in your delivery package.</p>
     <div style="max-width:440px;padding:22px;border-radius:18px;background:linear-gradient(135deg,#6d150f,#9e3020 58%,#d9a441);color:#fff8ee;box-shadow:0 14px 34px rgba(45,20,10,.22);position:relative;overflow:hidden;">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
-        <div style="font-size:12px;letter-spacing:2px;font-weight:800;">LITTLE LANTERN</div><div style="font-size:26px;">🏮</div>
+        <div style="font-size:11px;letter-spacing:1.4px;font-weight:800;line-height:1.2;min-width:0;">LITTLE LANTERN GIFTING CARGO</div><div style="font-size:26px;">🏮</div>
       </div>
       <div style="margin-top:26px;font-size:11px;letter-spacing:2px;opacity:.9;">MEMBERSHIP CARD</div>
       <div style="font-size:20px;font-weight:800;margin-top:5px;overflow-wrap:anywhere;">${esc(row.name || 'Member')}</div>
@@ -915,8 +915,8 @@ function register(router) {
       const verifyUrl = baseUrl + '/signup/verify?token=' + encodeURIComponent(verificationToken);
       const emailResult = await mailer.sendTransactional({
         to: email,
-        subject: 'Verify your new Little Lantern email address',
-        text: ['Hello ' + (name || row.name || 'member') + ',', '', 'You changed the email address on your Little Lantern membership. Verify this new address using the link below (valid for 24 hours):', verifyUrl].join('\n'),
+        subject: 'Verify your new Little Lantern Gifting Cargo email address',
+        text: ['Hello ' + (name || row.name || 'member') + ',', '', 'You changed the email address on your Little Lantern Gifting Cargo membership. Verify this new address using the link below (valid for 24 hours):', verifyUrl].join('\n'),
         html: '<p>Hello ' + esc(name || row.name || 'member') + ',</p><p>Verify your new email address using the link below. It is valid for 24 hours.</p><p><a href="' + esc(verifyUrl) + '">Verify my email</a></p>'
       });
       if (emailResult.ok) db.prepare('UPDATE signups SET email_verify_sent_at=? WHERE id=?').run(now(), row.id);
@@ -1002,9 +1002,9 @@ function register(router) {
     const verificationUrl = (process.env.BASE_URL || (ctx.req.headers.host ? 'https://' + ctx.req.headers.host : '')).replace(/\/+$/,'') + '/signup/verify?token=' + encodeURIComponent(verificationToken);
     const emailResult = await mailer.sendTransactional({
       to: email,
-      subject: 'Verify your Little Lantern membership email',
-      text: ['Hello ' + name + ',', '', 'Please verify your email address to continue your Little Lantern membership registration. This link expires in 24 hours:', verificationUrl, '', 'Your signup code is ' + ref + '. Keep it private.'].join('\n'),
-      html: '<p>Hello ' + esc(name) + ',</p><p>Please verify your email address to continue your Little Lantern membership registration. This link expires in 24 hours.</p><p><a href="' + esc(verificationUrl) + '">Verify my email</a></p><p>Your signup code is <strong>' + esc(ref) + '</strong>.</p>'
+      subject: 'Verify your Little Lantern Gifting Cargo membership email',
+      text: ['Hello ' + name + ',', '', 'Please verify your email address to continue your Little Lantern Gifting Cargo membership registration. This link expires in 24 hours:', verificationUrl, '', 'Your signup code is ' + ref + '. Keep it private.'].join('\n'),
+      html: '<p>Hello ' + esc(name) + ',</p><p>Please verify your email address to continue your Little Lantern Gifting Cargo membership registration. This link expires in 24 hours.</p><p><a href="' + esc(verificationUrl) + '">Verify my email</a></p><p>Your signup code is <strong>' + esc(ref) + '</strong>.</p>'
     });
     if (emailResult.ok) db.prepare('UPDATE signups SET email_verify_sent_at=? WHERE ref=?').run(now(), ref);
     await telegram.sendMessage('<b>New membership signup (pending)</b>\nCode: <code>' + telegram.escapeHtml(ref) + '</code>\nName: ' + telegram.escapeHtml(name) + '\nPhone: ' + telegram.escapeHtml(phone) + '\nEmail: ' + telegram.escapeHtml(email) + '\nCity: ' + telegram.escapeHtml(city||'-') + '\nCountry: ' + telegram.escapeHtml(country||'-') + '\nBrought by / ref: <code>' + telegram.escapeHtml(refBy || '-') + '</code>\nEmail verification email: ' + (emailResult.ok ? 'sent' : 'not configured / failed') + '\n\nChoose an action:', {
