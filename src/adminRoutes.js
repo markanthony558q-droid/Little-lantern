@@ -28,6 +28,7 @@ const whatsapp = require('./whatsapp');
 const mailer = require('./mailer');
 const visitors = require('./visitors');
 const hours = require('./hours');
+const marketers = require('./marketers');
 
 const BASE_URL = (process.env.BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
 const STATUSES = ['reserved', 'claimed', 'card_ready', 'delivered', 'cancelled'];
@@ -169,6 +170,10 @@ function canSeePii(session) {
   return session.role === 'admin' || session.role === 'superadmin';
 }
 
+function canManageMarketers(session) {
+  return Boolean(session && (session.role === 'admin' || session.role === 'superadmin'));
+}
+
 /* ------------------------------------------------------------------ *
  * Routes
  * ------------------------------------------------------------------ */
@@ -289,12 +294,14 @@ ${flash(ctx.query)}
 
   router.get('/admin/signups', async (ctx) => {
     const session = await requireStaff(ctx); if (!session) return;
-    const rows = db.prepare('SELECT * FROM signups ORDER BY id DESC LIMIT 200').all();
+    const rows = db.prepare(`SELECT s.*, m.name AS marketer_name, m.code AS marketer_code
+                               FROM signups s LEFT JOIN marketers m ON m.id = s.marketer_id
+                              ORDER BY s.id DESC LIMIT 200`).all();
     const body = `
       <h1>Signups</h1>
       <p class="muted">Approve/deny in Telegram, or update here. Upload a gift after approval.</p>
-      <div class="panel"><table><tr><th>Ref</th><th>Name</th><th>Phone</th><th>Country</th><th>Status</th><th>Code</th><th></th></tr>
-      ${rows.map(r=>`<tr><td class="mono">${esc(r.ref)}</td><td>${esc(r.name||'')}</td><td>${esc(maskPhone(r.phone||''))}</td><td>${esc(r.country||'')}</td><td>${esc(r.status)}</td><td class="mono">${esc(r.verify_code||'')}</td><td><a class="btn btn-sm" href="/admin/signups/${r.id}">Open</a></td></tr>`).join('') || '<tr><td colspan="7" class="muted">No signups yet.</td></tr>'}
+      <div class="panel"><table><tr><th>Ref</th><th>Name</th><th>Phone</th><th>Country</th><th>Via</th><th>Status</th><th>Code</th><th></th></tr>
+      ${rows.map(r=>`<tr><td class="mono">${esc(r.ref)}</td><td>${esc(r.name||'')}</td><td>${esc(maskPhone(r.phone||''))}</td><td>${esc(r.country||'')}</td><td>${esc(r.marketer_name ? r.marketer_name + ' (' + r.marketer_code + ')' : (r.ref_code||'â€”'))}</td><td>${esc(r.status)}</td><td class="mono">${esc(r.verify_code||'')}</td><td><a class="btn btn-sm" href="/admin/signups/${r.id}">Open</a></td></tr>`).join('') || '<tr><td colspan="8" class="muted">No signups yet.</td></tr>'}
       </table></div>`;
     sendHtml(ctx.res,200,adminPage({title:'Signups',staff:session,csrf:session.csrf,body}));
   });
@@ -303,6 +310,7 @@ ${flash(ctx.query)}
     const session = await requireStaff(ctx); if (!session) return;
     const row = db.prepare('SELECT * FROM signups WHERE id=?').get(Number(ctx.params.id));
     if(!row){ ctx.res.statusCode=404; return sendHtml(ctx.res,404,'Not found'); }
+    const viaMarketer = row.marketer_id ? marketers.getMarketer(row.marketer_id) : null;
     const body = `
       <h1>Signup ${esc(row.ref)}</h1>
       <div class="panel">
@@ -314,7 +322,8 @@ ${flash(ctx.query)}
         <p><strong>Verification code:</strong> <span class="mono">${esc(row.verify_code||'-')}</span></p>
         <p><strong>Referral code:</strong> <span class="mono">${esc(row.ref)}</span></p>
         <p><strong>Referred by:</strong> <span class="mono">${esc(row.ref_code||'-')}</span></p>
-        <p><strong>People brought:</strong> ${esc(String((db.prepare("SELECT COUNT(*) AS c FROM signups WHERE UPPER(ref_code)=UPPER(?)").get(row.ref)||{c:0}).c || 0))}</p>
+        <p><strong>Marketer:</strong> ${viaMarketer ? `<a href="/admin/marketers/${viaMarketer.id}">${esc(viaMarketer.name)}</a> <span class="mono">${esc(viaMarketer.code)}</span>` : '<span class="muted">â€”</span>'}</p>
+        <p><strong>People brought:</strong> ${esc(row.referral_type === 'marketer' ? 'â€”' : String((db.prepare("SELECT COUNT(*) AS c FROM signups WHERE UPPER(ref_code)=UPPER(?)").get(row.ref)||{c:0}).c || 0))}</p>
       </div>
       <div class="panel">
         <h2>Temporary password</h2>
@@ -822,6 +831,203 @@ ${flash(ctx.query)}
   });
 
   /* -------------------------- destinations -------------------------- */
+
+  /* ---------------------------- marketers ---------------------------- */
+
+  router.get('/admin/marketers', async (ctx) => {
+    const session = await requireStaff(ctx); if (!session) return;
+    if (!canManageMarketers(session)) return redirect(ctx.res, '/admin?err=Not+allowed');
+    const q = String(ctx.query.q || '').trim();
+    const rows = marketers.listMarketers(q);
+    const table = rows.map((m) => `<tr>
+      <td>${esc(m.name)}</td>
+      <td class="mono">${esc(m.code)}</td>
+      <td>${esc(m.country || 'â€”')}</td>
+      <td>${esc(String(m.clicks || 0))}</td>
+      <td>${esc(String(m.signup_count || 0))}</td>
+      <td>${m.active ? '<span class="badge badge-ok">active</span>' : '<span class="badge">paused</span>'}</td>
+      <td class="nowrap">
+        <a class="btn btn-sm btn-ghost" href="/admin/marketers/${m.id}">Open</a>
+        <form class="inline-form" method="post" action="/admin/marketers/${m.id}/toggle">
+          <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
+          <button class="btn btn-sm" type="submit">${m.active ? 'Pause' : 'Activate'}</button>
+        </form>
+      </td>
+    </tr>`).join('');
+
+    const body = `
+${flash(ctx.query)}
+<h1>Marketers</h1>
+<p class="muted">Create a unique code for each partner, organisation or promoter. Their link is <span class="mono">${esc(BASE_URL)}/m/CODE</span>. Every signup that arrives through that link is listed under their name. Member referral links stay separate.</p>
+<div class="panel">
+  <h2>Add a marketer</h2>
+  <form method="post" action="/admin/marketers">
+    <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
+    <label>Name *</label><input name="name" type="text" maxlength="120" required>
+    <label>Email</label><input name="email" type="email" maxlength="200">
+    <label>Phone / WhatsApp</label><input name="phone" type="text" maxlength="60">
+    <label>Country</label><input name="country" type="text" maxlength="40" placeholder="TH, MY, MM, ID, VN...">
+    <label>Note</label><textarea name="note" rows="2" maxlength="1000" placeholder="Organisation, contact person, campaign..."></textarea>
+    <div class="form-actions"><button class="btn" type="submit">Create marketer code</button></div>
+  </form>
+</div>
+<div class="panel">
+  <h2>Marketer list</h2>
+  <form method="get" action="/admin/marketers" class="inline-form" style="margin-bottom:12px;gap:8px;flex-wrap:wrap;">
+    <input name="q" type="search" value="${esc(q)}" placeholder="Search name, code, email or phone">
+    <button class="btn btn-sm" type="submit">Search</button>
+    <a class="btn btn-sm btn-ghost" href="/admin/marketers.csv">Export CSV</a>
+  </form>
+  <div class="table-scroll"><table>
+    <tr><th>Name</th><th>Code</th><th>Country</th><th>Clicks</th><th>Signups</th><th>Status</th><th>Actions</th></tr>
+    ${table || '<tr><td colspan="7" class="muted">No marketers yet.</td></tr>'}
+  </table></div>
+</div>`;
+    sendHtml(ctx.res, 200, adminPage({ title: 'Marketers', staff: session, csrf: session.csrf, body }));
+  });
+
+  router.post('/admin/marketers', async (ctx) => {
+    const session = await requireStaff(ctx); if (!session) return;
+    if (!canManageMarketers(session)) return redirect(ctx.res, '/admin?err=Not+allowed');
+    const form = parseForm(await readBody(ctx.req, 32 * 1024));
+    if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/marketers?err=CSRF+check+failed');
+    try {
+      const m = marketers.createMarketer(form);
+      audit({ staffId: session.staff_id, action: 'marketer.create', entity: 'marketer', entityId: m.id, detail: m.code, ip: ctx.ip });
+      redirect(ctx.res, '/admin/marketers/' + m.id + '?ok=Created');
+    } catch (e) {
+      redirect(ctx.res, '/admin/marketers?err=' + encodeURIComponent(e.message || 'Could not create marketer'));
+    }
+  });
+
+  router.get('/admin/marketers.csv', async (ctx) => {
+    const session = await requireStaff(ctx); if (!session) return;
+    if (!canManageMarketers(session)) return redirect(ctx.res, '/admin?err=Not+allowed');
+    const cell = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const rows = marketers.listMarketers('');
+    const lines = [
+      ['code', 'name', 'email', 'phone', 'country', 'active', 'clicks', 'signups', 'created_at']
+        .map(cell)
+        .join(',')
+    ];
+    for (const m of rows) {
+      lines.push(
+        [m.code, m.name, m.email || '', m.phone || '', m.country || '', m.active ? 1 : 0, m.clicks || 0, m.signup_count || 0, m.created_at]
+          .map(cell)
+          .join(',')
+      );
+    }
+    ctx.res.writeHead(200, {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="marketers.csv"',
+      'Cache-Control': 'no-store'
+    });
+    ctx.res.end(lines.join('\r\n'));
+  });
+
+  router.get('/admin/marketers/:id', async (ctx) => {
+    const session = await requireStaff(ctx); if (!session) return;
+    if (!canManageMarketers(session)) return redirect(ctx.res, '/admin?err=Not+allowed');
+    const m = marketers.getMarketer(ctx.params.id);
+    if (!m) return redirect(ctx.res, '/admin/marketers?err=Not+found');
+    const stats = marketers.statsFor(m.id);
+    const signups = marketers.signupsFor(m.id);
+    const share = BASE_URL + '/m/' + m.code;
+    const signupRows = signups.map((s) => `<tr>
+      <td class="mono"><a href="/admin/signups/${s.id}">${esc(s.ref)}</a></td>
+      <td>${esc(s.name || '')}</td>
+      <td>${esc(canSeePii(session) ? s.phone || 'â€”' : maskPhone(s.phone || ''))}</td>
+      <td>${esc(s.city || '')} / ${esc(s.country || '')}</td>
+      <td>${esc(s.status)}</td>
+      <td class="nowrap">${esc(String(s.created_at || '').slice(0, 10))}</td>
+    </tr>`).join('');
+    const body = `
+${flash(ctx.query)}
+<h1>${esc(m.name)}</h1>
+<p class="muted">Marketer code <span class="mono">${esc(m.code)}</span> Â· ${m.active ? '<span class="badge badge-ok">active</span>' : '<span class="badge">paused</span>'}</p>
+<div class="panel">
+  <h2>Share link</h2>
+  <p class="muted">Give this link to the marketer. It is short, free and works on any phone. It opens the signup page with their code already filled in.</p>
+  <p><input type="text" value="${esc(share)}" readonly style="width:100%;" aria-label="Marketer share link"></p>
+  <p><a class="btn btn-sm" href="${esc(share)}" target="_blank" rel="noopener">Open link</a></p>
+  <p class="muted small">QR code:</p>
+  <img loading="lazy" src="https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(share)}" alt="Marketer QR code" width="180" height="180" style="border-radius:12px;border:1px solid #eadcc5;background:#fff;">
+</div>
+<div class="panel">
+  <h2>Results</h2>
+  <p><strong>Link clicks:</strong> ${esc(String(m.clicks || 0))} Â· <strong>Signups:</strong> ${esc(String(stats.total))} Â· <strong>Approved:</strong> ${esc(String(stats.approved))} Â· <strong>Delivered:</strong> ${esc(String(stats.delivered))} Â· <strong>Pending:</strong> ${esc(String(stats.pending))}</p>
+  <p class="muted">Clicks are counted once per visit to the marketer link. Signups are counted once per completed registration.</p>
+</div>
+<div class="panel">
+  <h2>Edit marketer</h2>
+  <form method="post" action="/admin/marketers/${m.id}">
+    <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
+    <label>Name *</label><input name="name" type="text" maxlength="120" value="${esc(m.name)}" required>
+    <label>Email</label><input name="email" type="email" maxlength="200" value="${esc(m.email || '')}">
+    <label>Phone / WhatsApp</label><input name="phone" type="text" maxlength="60" value="${esc(m.phone || '')}">
+    <label>Country</label><input name="country" type="text" maxlength="40" value="${esc(m.country || '')}">
+    <label>Note</label><textarea name="note" rows="2" maxlength="1000">${esc(m.note || '')}</textarea>
+    <label>Status</label>
+    <select name="active"><option value="1"${m.active ? ' selected' : ''}>Active (link works)</option><option value="0"${m.active ? '' : ' selected'}>Paused (link stops attributing)</option></select>
+    <div class="form-actions"><button class="btn" type="submit">Save marketer</button></div>
+  </form>
+</div>
+<div class="panel">
+  <h2>Signups through this marketer</h2>
+  <p class="muted">${stats.total ? 'Every family that registered with this marketer code.' : 'No signups through this code yet.'}</p>
+  <div class="table-scroll"><table>
+    <tr><th>Signup code</th><th>Name</th><th>Phone</th><th>City / country</th><th>Status</th><th>Date</th></tr>
+    ${signupRows || '<tr><td colspan="6" class="muted">No signups yet.</td></tr>'}
+  </table></div>
+</div>
+<div class="panel">
+  <h2>Remove marketer</h2>
+  <p class="muted">This deletes the marketer and their link. Signups are kept, but they will no longer show this marketer's name.</p>
+  <form method="post" action="/admin/marketers/${m.id}/delete">
+    <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
+    <label><input type="checkbox" name="confirm" value="1" required> Yes, remove this marketer</label>
+    <button class="btn btn-sm btn-ghost" type="submit">Remove marketer</button>
+  </form>
+</div>`;
+    sendHtml(ctx.res, 200, adminPage({ title: 'Marketer ' + m.code, staff: session, csrf: session.csrf, body }));
+  });
+
+  router.post('/admin/marketers/:id', async (ctx) => {
+    const session = await requireStaff(ctx); if (!session) return;
+    if (!canManageMarketers(session)) return redirect(ctx.res, '/admin?err=Not+allowed');
+    const form = parseForm(await readBody(ctx.req, 32 * 1024));
+    if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/marketers?err=CSRF+check+failed');
+    const m = marketers.updateMarketer(ctx.params.id, form);
+    if (!m) return redirect(ctx.res, '/admin/marketers?err=Not+found');
+    audit({ staffId: session.staff_id, action: 'marketer.update', entity: 'marketer', entityId: m.id, detail: m.code, ip: ctx.ip });
+    redirect(ctx.res, '/admin/marketers/' + m.id + '?ok=Saved');
+  });
+
+  router.post('/admin/marketers/:id/toggle', async (ctx) => {
+    const session = await requireStaff(ctx); if (!session) return;
+    if (!canManageMarketers(session)) return redirect(ctx.res, '/admin?err=Not+allowed');
+    const form = parseForm(await readBody(ctx.req, 16 * 1024));
+    if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/marketers?err=CSRF+check+failed');
+    const m = marketers.getMarketer(ctx.params.id);
+    if (!m) return redirect(ctx.res, '/admin/marketers?err=Not+found');
+    db.prepare('UPDATE marketers SET active = 1 - active, updated_at = ? WHERE id = ?').run(now(), m.id);
+    audit({ staffId: session.staff_id, action: 'marketer.toggle', entity: 'marketer', entityId: m.id, detail: m.code, ip: ctx.ip });
+    redirect(ctx.res, '/admin/marketers?ok=Marketer+updated');
+  });
+
+  router.post('/admin/marketers/:id/delete', async (ctx) => {
+    const session = await requireStaff(ctx); if (!session) return;
+    if (!canManageMarketers(session)) return redirect(ctx.res, '/admin?err=Not+allowed');
+    const form = parseForm(await readBody(ctx.req, 16 * 1024));
+    if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/marketers?err=CSRF+check+failed');
+    const m = marketers.getMarketer(ctx.params.id);
+    if (!m) return redirect(ctx.res, '/admin/marketers?err=Not+found');
+    if (form.confirm !== '1') return redirect(ctx.res, '/admin/marketers/' + m.id + '?err=Tick+the+box+to+confirm');
+    db.prepare('UPDATE signups SET marketer_id = NULL WHERE marketer_id = ?').run(m.id);
+    db.prepare('DELETE FROM marketers WHERE id = ?').run(m.id);
+    audit({ staffId: session.staff_id, action: 'marketer.delete', entity: 'marketer', entityId: m.id, detail: m.code, ip: ctx.ip });
+    redirect(ctx.res, '/admin/marketers?ok=Marketer+removed');
+  });
 
   router.get('/admin/destinations', async (ctx) => {
     const session = await requireStaff(ctx);
@@ -1595,6 +1801,7 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
     const data = {
       exported_at: new Date().toISOString(),
       settings: db.prepare('SELECT * FROM settings').all(),
+      marketers: db.prepare('SELECT * FROM marketers').all(),
       signups: db.prepare('SELECT * FROM signups').all(),
       claims: db.prepare('SELECT * FROM claims').all(),
       support_messages: db.prepare('SELECT * FROM support_messages').all()
@@ -1613,7 +1820,7 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
     if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/settings?err=CSRF+check+failed');
     let data;
     try { data = JSON.parse(String(form.backup_json||'')); } catch { return redirect(ctx.res, '/admin/settings?err=Invalid+backup+JSON'); }
-    const tables = ['settings','signups','claims','support_messages'];
+    const tables = ['settings','marketers','signups','claims','support_messages'];
     let restored = 0;
     for (const t of tables) {
       const rows = Array.isArray(data[t]) ? data[t] : [];
