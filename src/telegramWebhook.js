@@ -312,6 +312,13 @@ async function handleUpdate(update) {
           await telegram.sendMessage('✅ Approved <b>' + telegram.escapeHtml(row.ref) + '</b> (' + telegram.escapeHtml(maskName(row.name)) + ')\nVerification code: <code>' + telegram.escapeHtml(code) + '</code>\nShare this code with the person.', { chatId });
           return { ok: true };
         }
+        if (action === 'relogin') {
+          db.prepare("UPDATE signups SET session_version = COALESCE(session_version,0) + 1, updated_at=? WHERE id=?").run(now(), row.id);
+          await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Re-login requested' });
+          await minimize('🔐 Re-login requested for ' + row.ref);
+          await telegram.sendMessage('🔐 Asked to re-login: <b>' + telegram.escapeHtml(row.ref) + '</b> (' + telegram.escapeHtml(maskName(row.name)) + ')\nThey have been logged out and must sign in again with email and password.', { chatId });
+          return { ok: true };
+        }
         if (action === 'wait') {
           db.prepare("UPDATE signups SET status='waiting', updated_at=? WHERE id=?").run(now(), row.id);
           await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Marked as waiting' });

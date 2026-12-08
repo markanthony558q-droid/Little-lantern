@@ -10,6 +10,39 @@ const hours = require('./hours');
 const auth = require('./auth');
 const marketers = require('./marketers');
 
+function userCookieValue(row) {
+  const key = row.password_hash ? String(row.password_hash).slice(0, 16) : String(row.phone || '');
+  const v = Number(row.session_version || 0);
+  return Buffer.from(String(row.ref) + ':' + key + ':' + v).toString('base64url');
+}
+function setUserCookie(ctx, row) {
+  ctx.res.appendHeader('Set-Cookie', 'll_user=' + userCookieValue(row) + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000');
+}
+function clearUserCookie(ctx) {
+  ctx.res.appendHeader('Set-Cookie', 'll_user=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+}
+function readUserSession(ctx) {
+  const raw = (ctx.cookies && ctx.cookies.ll_user) || '';
+  if (!raw) return null;
+  let ref = ''; let key = ''; let ver = 0;
+  try {
+    const s = Buffer.from(raw, 'base64url').toString('utf8');
+    const parts = s.split(':');
+    ref = parts[0] || '';
+    key = parts[1] || '';
+    ver = parts.length >= 3 ? Number(parts[2] || 0) : 0;
+  } catch {
+    return null;
+  }
+  if (!ref) return null;
+  const row = db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref);
+  if (!row) return null;
+  const expectedKey = row.password_hash ? String(row.password_hash).slice(0, 16) : String(row.phone || '');
+  if (key !== expectedKey) return null;
+  if (ver !== Number(row.session_version || 0)) return null;
+  return row;
+}
+
 /* ------------------------------------------------------------------ *
  * Destination queries (locale with English fallback)
  * ------------------------------------------------------------------ */
@@ -661,29 +694,24 @@ function register(router) {
     let row = null;
     if (identifier.includes('@')) {
       const email = identifier.toLowerCase();
-      const rows = db.prepare('SELECT ref, phone, email, password_salt, password_hash FROM signups WHERE LOWER(email)=? ORDER BY id ASC').all(email);
+      const rows = db.prepare('SELECT * FROM signups WHERE LOWER(email)=? ORDER BY id ASC').all(email);
       if (rows.length === 1) row = rows[0];
     } else {
       const ref = identifier.toUpperCase();
-      row = db.prepare('SELECT ref, phone, email, password_salt, password_hash FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) || null;
+      row = db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) || null;
     }
     if (!row) return redirect(ctx.res, '/signup/login?err=1');
     const ok = row.password_hash && row.password_salt
       ? auth.verifyPassword(password, row.password_salt, row.password_hash)
       : false;
     if (!ok) return redirect(ctx.res, '/signup/login?err=1');
-    const token = Buffer.from(row.ref + ':' + (row.password_hash||'').slice(0,16)).toString('base64url');
-    ctx.res.appendHeader('Set-Cookie', 'll_user=' + token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000');
+    setUserCookie(ctx, row);
     redirect(ctx.res, '/account');
   });
 
   router.get('/account', (ctx) => {
-    const raw = (ctx.cookies && ctx.cookies.ll_user) || '';
-    let ref=''; let key='';
-    try { const s2 = Buffer.from(raw, 'base64url').toString('utf8'); const parts=s2.split(':'); ref=parts[0]||''; key=parts[1]||''; } catch {}
-    const row = ref ? db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) : null;
-    const ok = row && ((row.password_hash && key === String(row.password_hash).slice(0,16)) || (!row.password_hash && key === String(row.phone||'')));
-    if (!ok) return redirect(ctx.res, '/signup/login');
+    const row = readUserSession(ctx);
+    if (!row) return redirect(ctx.res, '/signup/login');
     const statusLabel = {pending:'Pending review',waiting:'Waiting / in review',approved:'Approved',denied:'Not approved',delivered:'Delivered'}[row.status] || row.status;
     const statusClass = row.status==='approved' ? 'badge badge-ok' : (row.status==='waiting' ? 'badge badge-warn' : 'badge');
     const refCount = (db.prepare("SELECT COUNT(*) AS c FROM signups WHERE UPPER(ref_code)=UPPER(?)").get(row.ref) || {c:0}).c || 0;
@@ -822,16 +850,13 @@ function register(router) {
   });
 
   router.post('/account/logout', async (ctx) => {
-    ctx.res.appendHeader('Set-Cookie', 'll_user=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+    clearUserCookie(ctx);
     redirect(ctx.res, '/signup/login');
   });
 
   router.post('/account/profile', async (ctx) => {
-    const raw = (ctx.cookies && ctx.cookies.ll_user) || '';
-    let ref=''; let key=''; try { const s2 = Buffer.from(raw, 'base64url').toString('utf8'); const parts=s2.split(':'); ref=parts[0]||''; key=parts[1]||''; } catch {}
-    const row = ref ? db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) : null;
-    const ok = row && ((row.password_hash && key === String(row.password_hash).slice(0,16)) || (!row.password_hash && key === String(row.phone||'')));
-    if (!ok) return redirect(ctx.res, '/signup/login');
+    const row = readUserSession(ctx);
+    if (!row) return redirect(ctx.res, '/signup/login');
     const form = parseForm(await readBody(ctx.req, 32*1024));
     const name = String(form.name||'').trim().slice(0,120);
     const phone = String(form.phone||'').trim().slice(0,60);
@@ -843,35 +868,27 @@ function register(router) {
       if (taken) return redirect(ctx.res, '/account?err=duplicate');
     }
     db.prepare('UPDATE signups SET name=?, phone=?, email=?, city=?, updated_at=? WHERE id=?').run(name||row.name, phone||row.phone, email||null, city||null, now(), row.id);
-    // refresh cookie key if phone changed and no password-hash mode
-    const token = Buffer.from(row.ref + ':' + (row.password_hash ? String(row.password_hash).slice(0,16) : phone)).toString('base64url');
-    ctx.res.appendHeader('Set-Cookie', 'll_user=' + token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000');
+    const fresh = db.prepare('SELECT * FROM signups WHERE id=?').get(row.id);
+    setUserCookie(ctx, fresh || row);
     redirect(ctx.res, '/account?profile=1');
   });
 
   router.post('/account/password', async (ctx) => {
-    const raw = (ctx.cookies && ctx.cookies.ll_user) || '';
-    let ref=''; let key=''; try { const s2 = Buffer.from(raw, 'base64url').toString('utf8'); const parts=s2.split(':'); ref=parts[0]||''; key=parts[1]||''; } catch {}
-    const row = ref ? db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) : null;
-    const ok = row && ((row.password_hash && key === String(row.password_hash).slice(0,16)) || (!row.password_hash && key === String(row.phone||'')));
-    if (!ok) return redirect(ctx.res, '/signup/login');
+    const row = readUserSession(ctx);
+    if (!row) return redirect(ctx.res, '/signup/login');
     const form = parseForm(await readBody(ctx.req, 16*1024));
     const newPass = String(form.new_password||'');
     if (newPass.length < 6) return redirect(ctx.res, '/account?err=pass');
     const pw = auth.hashPassword(newPass);
     db.prepare('UPDATE signups SET password_salt=?, password_hash=?, updated_at=? WHERE id=?').run(pw.salt, pw.hash, now(), row.id);
-    const token = Buffer.from(row.ref + ':' + (pw.hash||'').slice(0,16)).toString('base64url');
-    ctx.res.appendHeader('Set-Cookie', 'll_user=' + token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000');
+    const fresh = db.prepare('SELECT * FROM signups WHERE id=?').get(row.id);
+    setUserCookie(ctx, fresh || row);
     redirect(ctx.res, '/account?pw=1');
   });
 
   router.post('/account/id', async (ctx) => {
-    const raw = (ctx.cookies && ctx.cookies.ll_user) || '';
-    let ref=''; let key='';
-    try { const s2 = Buffer.from(raw, 'base64url').toString('utf8'); const parts=s2.split(':'); ref=parts[0]||''; key=parts[1]||''; } catch {}
-    const row = ref ? db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) : null;
-    const ok = row && ((row.password_hash && key === String(row.password_hash).slice(0,16)) || (!row.password_hash && key === String(row.phone||'')));
-    if (!ok) return redirect(ctx.res, '/signup/login');
+    const row = readUserSession(ctx);
+    if (!row) return redirect(ctx.res, '/signup/login');
     const form = parseForm(await readBody(ctx.req, 16*1024));
     const idType = String(form.id_type||'').trim().slice(0,60);
     const idValue = String(form.id_value||'').trim().slice(0,120);
@@ -880,12 +897,8 @@ function register(router) {
   });
 
   router.get('/account/gift', (ctx) => {
-    const raw = (ctx.cookies && ctx.cookies.ll_user) || '';
-    let ref=''; let key='';
-    try { const s2 = Buffer.from(raw, 'base64url').toString('utf8'); const parts=s2.split(':'); ref=parts[0]||''; key=parts[1]||''; } catch {}
-    const row = ref ? db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) : null;
-    const ok = row && ((row.password_hash && key === String(row.password_hash).slice(0,16)) || (!row.password_hash && key === String(row.phone||'')));
-    if (!ok || !row.gift_path) return redirect(ctx.res, '/signup/login');
+    const row = readUserSession(ctx);
+    if (!row || !row.gift_path) return redirect(ctx.res, '/signup/login');
     const p = require('node:path');
     const fs = require('node:fs');
     const safe = p.basename(row.gift_path);
@@ -929,14 +942,15 @@ function register(router) {
     await telegram.sendMessage('<b>New signup (pending)</b>\nCode: <code>' + telegram.escapeHtml(ref) + '</code>\nName: ' + telegram.escapeHtml(name) + '\nPhone: ' + telegram.escapeHtml(phone) + '\nEmail: ' + telegram.escapeHtml(email||'-') + '\nCity: ' + telegram.escapeHtml(city||'-') + '\nCountry: ' + telegram.escapeHtml(country||'-') + '\nBrought by / ref: <code>' + telegram.escapeHtml(broughtBy) + '</code>\n\nChoose an action:', {
       replyMarkup: {
         inline_keyboard: [
-          [{ text: '✅ Approve', callback_data: 'signup:approve:' + ref }, { text: '⏳ Waiting', callback_data: 'signup:wait:' + ref }],
-          [{ text: '❌ Deny', callback_data: 'signup:deny:' + ref }, { text: '📋 Pending list', callback_data: 'signup:list' }],
+          [{ text: '✅ Approve', callback_data: 'signup:approve:' + ref }, { text: '🔐 Ask to Re-login', callback_data: 'signup:relogin:' + ref }],
+          [{ text: '⏳ Waiting', callback_data: 'signup:wait:' + ref }, { text: '❌ Deny', callback_data: 'signup:deny:' + ref }],
+          [{ text: '📋 Pending list', callback_data: 'signup:list' }],
           [{ text: '✖ Cancel / Minimise', callback_data: 'admin:cancel' }]
         ]
       }
     });
-    const token = Buffer.from(ref + ':' + (pw.hash||'').slice(0,16)).toString('base64url');
-    ctx.res.appendHeader('Set-Cookie', 'll_user=' + token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000');
+    const created = db.prepare('SELECT * FROM signups WHERE id=?').get(db.prepare('SELECT id FROM signups WHERE ref=?').get(ref).id);
+    setUserCookie(ctx, created);
     redirect(ctx.res, '/account?welcome=1');
   });
 

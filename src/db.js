@@ -272,6 +272,7 @@ CREATE INDEX IF NOT EXISTS idx_signups_ref ON signups(ref);
     addS('signups','ref_code','TEXT');
     addS('signups','marketer_id','INTEGER');
     addS('signups','referral_type','TEXT');
+    addS('signups','session_version','INTEGER NOT NULL DEFAULT 0');
     addS('signups','delivery_date','TEXT');
     addS('signups','delivery_location','TEXT');
     addS('signups','delivery_note','TEXT');
