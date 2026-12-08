@@ -287,6 +287,83 @@ ${flash(ctx.query)}
 
   /* ----------------------------- claims ----------------------------- */
 
+  /* --------------------------- marketers ---------------------------- */
+
+  router.get('/admin/marketers', async (ctx) => {
+    const session = await requireStaff(ctx); if (!session) return;
+    if (!canSeePii(session)) return sendHtml(ctx.res, 403, 'Forbidden');
+    const rows = db.prepare('SELECT m.*, COUNT(s.id) AS signup_count FROM marketers m LEFT JOIN signups s ON s.marketer_id=m.id GROUP BY m.id ORDER BY m.created_at DESC').all();
+    const rowHtml = rows.map((r) => '<tr><td>' + esc(r.name) + '</td><td class="mono">' + esc(r.code) + '</td><td>' + esc(r.country || '—') + '</td><td>' + Number(r.signup_count || 0) + '</td><td>' + (r.active ? 'Active' : 'Inactive') + '</td><td><a class="btn btn-sm" href="/admin/marketers/' + r.id + '">Open</a></td></tr>').join('');
+    const body = flash(ctx.query) + '<h1>Marketers</h1><p class="muted">Create and manage separate marketer referral codes. Existing member referral codes remain unchanged.</p>' +
+      '<div class="panel"><h2>Create marketer</h2><form method="post" action="/admin/marketers">' +
+      '<input type="hidden" name="_csrf" value="' + esc(session.csrf) + '">' +
+      '<label>Marketer full name</label><input name="name" maxlength="120" required>' +
+      '<label>Email</label><input name="email" type="email" maxlength="200">' +
+      '<label>Country</label><input name="country" maxlength="80" placeholder="e.g. Thailand">' +
+      '<label>Phone number</label><input name="phone" maxlength="60">' +
+      '<label>Referral code (optional; leave blank to generate)</label><input name="code" maxlength="24" placeholder="e.g. THAI2027">' +
+      '<div class="form-actions"><button class="btn" type="submit">Create marketer</button></div></form></div>' +
+      '<div class="panel"><h2>Marketer list</h2><div class="table-scroll"><table><tr><th>Name</th><th>Code</th><th>Country</th><th>Signups</th><th>Status</th><th></th></tr>' +
+      (rowHtml || '<tr><td colspan="6" class="muted">No marketers yet.</td></tr>') + '</table></div></div>';
+    sendHtml(ctx.res, 200, adminPage({title:'Marketers',staff:session,csrf:session.csrf,body}));
+  });
+
+  router.post('/admin/marketers', async (ctx) => {
+    const session = await requireStaff(ctx); if (!session) return;
+    if (!canSeePii(session)) return sendHtml(ctx.res, 403, 'Forbidden');
+    const form = parseForm(await readBody(ctx.req, 16 * 1024));
+    if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/marketers?err=CSRF+check+failed');
+    const name = String(form.name || '').trim().slice(0, 120);
+    const email = String(form.email || '').trim().toLowerCase().slice(0, 200) || null;
+    const country = String(form.country || '').trim().slice(0, 80) || null;
+    const phone = String(form.phone || '').trim().slice(0, 60) || null;
+    let code = String(form.code || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 24);
+    if (!name) return redirect(ctx.res, '/admin/marketers?err=Name+is+required');
+    if (!code) code = 'MK-' + crypto.randomBytes(3).toString('hex').toUpperCase();
+    if (!/^[A-Z0-9-]{3,24}$/.test(code)) return redirect(ctx.res, '/admin/marketers?err=Invalid+referral+code');
+    if (db.prepare('SELECT id FROM marketers WHERE UPPER(code)=UPPER(?)').get(code)) return redirect(ctx.res, '/admin/marketers?err=That+code+already+exists');
+    const ts = now();
+    const result = db.prepare('INSERT INTO marketers (name,email,country,phone,code,active,created_at,updated_at) VALUES (?,?,?,?,?,1,?,?)').run(name,email,country,phone,code,ts,ts);
+    audit({staffId:session.staff_id,action:'marketer.create',entity:'marketer',entityId:result.lastInsertRowid,detail:code,ip:ctx.ip});
+    redirect(ctx.res, '/admin/marketers/' + result.lastInsertRowid + '?ok=Marketer+created');
+  });
+
+  router.get('/admin/marketers/:id', async (ctx) => {
+    const session = await requireStaff(ctx); if (!session) return;
+    if (!canSeePii(session)) return sendHtml(ctx.res, 403, 'Forbidden');
+    const marketer = db.prepare('SELECT * FROM marketers WHERE id=?').get(Number(ctx.params.id));
+    if (!marketer) return sendHtml(ctx.res, 404, 'Not found');
+    const signups = db.prepare('SELECT name,email,country,phone,created_at,ref,status FROM signups WHERE marketer_id=? ORDER BY id DESC').all(marketer.id);
+    const countryNames = {TH:'Thailand',MY:'Malaysia',MM:'Myanmar',ID:'Indonesia',VN:'Vietnam',OTHER:'Other'};
+    const signupRows = signups.map((s) => '<tr><td>' + esc(s.name || '—') + '</td><td>' + esc(s.email || '—') + '</td><td>' + esc(countryNames[s.country] || s.country || '—') + '</td><td>' + esc(s.phone || '—') + '</td><td>' + esc(s.created_at || '—') + '</td><td class="mono">' + esc(s.ref) + '</td></tr>').join('');
+    const shareLink = BASE_URL + '/signup?mk=' + encodeURIComponent(marketer.code);
+    const body = flash(ctx.query) + '<p><a href="/admin/marketers">← Back to marketers</a></p><h1>' + esc(marketer.name) + '</h1>' +
+      '<div class="panel"><p><strong>Email:</strong> ' + esc(marketer.email || '—') + '</p><p><strong>Country:</strong> ' + esc(marketer.country || '—') + '</p>' +
+      '<p><strong>Phone:</strong> ' + esc(marketer.phone || '—') + '</p><p><strong>Referral code:</strong> <span class="mono">' + esc(marketer.code) + '</span></p>' +
+      '<p><strong>Referral link:</strong></p><input readonly value="' + esc(shareLink) + '"><p><strong>Total signups:</strong> ' + signups.length + '</p>' +
+      '<p><strong>Status:</strong> ' + (marketer.active ? 'Active' : 'Inactive') + '</p>' +
+      '<form method="post" action="/admin/marketers/' + marketer.id + '/status"><input type="hidden" name="_csrf" value="' + esc(session.csrf) + '">' +
+      '<input type="hidden" name="active" value="' + (marketer.active ? '0' : '1') + '"><button class="btn btn-sm" type="submit">' + (marketer.active ? 'Deactivate marketer' : 'Reactivate marketer') + '</button></form></div>' +
+      '<div class="panel"><h2>People who signed up using this marketer link</h2><div class="table-scroll"><table>' +
+      '<tr><th>Full name</th><th>Email</th><th>Country</th><th>Phone number</th><th>Signup date</th><th>Signup reference</th></tr>' +
+      (signupRows || '<tr><td colspan="6" class="muted">No signups from this marketer yet.</td></tr>') + '</table></div></div>';
+    sendHtml(ctx.res, 200, adminPage({title:'Marketer · ' + marketer.name,staff:session,csrf:session.csrf,body}));
+  });
+
+  router.post('/admin/marketers/:id/status', async (ctx) => {
+    const session = await requireStaff(ctx); if (!session) return;
+    if (!canSeePii(session)) return sendHtml(ctx.res, 403, 'Forbidden');
+    const form = parseForm(await readBody(ctx.req, 16 * 1024));
+    if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/marketers?err=CSRF+check+failed');
+    const id = Number(ctx.params.id);
+    const active = form.active === '1' ? 1 : 0;
+    const marketer = db.prepare('SELECT id,code FROM marketers WHERE id=?').get(id);
+    if (!marketer) return sendHtml(ctx.res, 404, 'Not found');
+    db.prepare('UPDATE marketers SET active=?,updated_at=? WHERE id=?').run(active, now(), id);
+    audit({staffId:session.staff_id,action:active?'marketer.activate':'marketer.deactivate',entity:'marketer',entityId:id,detail:marketer.code,ip:ctx.ip});
+    redirect(ctx.res, '/admin/marketers/' + id + '?ok=' + (active ? 'Marketer+reactivated' : 'Marketer+deactivated'));
+  });
+
   router.get('/admin/signups', async (ctx) => {
     const session = await requireStaff(ctx); if (!session) return;
     const rows = db.prepare('SELECT * FROM signups ORDER BY id DESC LIMIT 200').all();

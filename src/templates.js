@@ -149,6 +149,7 @@ function adminLayout({ title, staff, csrf, body }) {
     <a href="/admin">Dashboard</a>
     <a href="/admin/claims">Claims</a>
     <a href="/admin/signups">Signups</a>
+    <a href="/admin/marketers">Marketers</a>
     <a href="/admin/destinations">Destinations</a>
     <a href="/admin/messages">Messages</a>
     <a href="/admin/visits">Visitors</a>

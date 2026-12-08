@@ -270,6 +270,8 @@ CREATE INDEX IF NOT EXISTS idx_signups_ref ON signups(ref);
     addS('signups','id_type','TEXT');
     addS('signups','id_value','TEXT');
     addS('signups','ref_code','TEXT');
+    addS('signups','marketer_id','INTEGER');
+    addS('signups','referral_type','TEXT');
     addS('signups','delivery_date','TEXT');
     addS('signups','delivery_location','TEXT');
     addS('signups','delivery_note','TEXT');
@@ -286,6 +288,9 @@ CREATE INDEX IF NOT EXISTS idx_signups_ref ON signups(ref);
     addS('signups','charges','TEXT');
     addS('signups','payment_status','TEXT');
     addS('signups','invoice_note','TEXT');
+  } catch {}
+  try {
+    d.exec('CREATE TABLE IF NOT EXISTS marketers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, email TEXT, country TEXT, phone TEXT, code TEXT NOT NULL UNIQUE, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL); CREATE INDEX IF NOT EXISTS idx_marketers_code ON marketers(code); CREATE INDEX IF NOT EXISTS idx_signups_marketer ON signups(marketer_id);');
   } catch {}
   try {
     const row = d.prepare("SELECT value FROM settings WHERE key='signups_open'").get();
