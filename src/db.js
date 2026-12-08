@@ -199,6 +199,10 @@ CREATE TABLE IF NOT EXISTS settings (
   addColumn('claims', 'tracking_status', 'TEXT');
   addColumn('claims', 'tracking_note', 'TEXT');
   addColumn('claims', 'gift_preference', 'TEXT');
+  addColumn('claims', 'tracking_location', 'TEXT');
+  addColumn('claims', 'tracking_eta', 'TEXT');
+  addColumn('claims', 'tracking_updated_at', 'TEXT');
+  addColumn('claims', 'tracking_code', 'TEXT');
   for (const sql of [
 `CREATE TABLE IF NOT EXISTS emails (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -674,13 +674,19 @@ ${flash(ctx.query)}
   <p class="muted">Set this when a parcel is sent. The family sees this on their private page. Use a real carrier tracking link.</p>
   <form method="post" action="/admin/claims/${claim.id}/tracking">
     <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
+    <label for="tracking_code">Tracking code (for recipient)</label>
+    <input id="tracking_code" name="tracking_code" type="text" maxlength="40" value="${esc(claim.tracking_code || '')}" placeholder="TRK-XXXXXX">
     <label for="tracking_status">Delivery status</label>
     <select id="tracking_status" name="tracking_status">
-      ${['','Reserved','Packed','Shipped','In transit','Out for delivery','Delivered','On hold'].map(v => '<option value="'+esc(v)+'"'+(String(claim.tracking_status||'')===v?' selected':'')+'>'+(v||'? not set ?')+'</option>').join('')}
+      ${['','Claim received','Reserved','Packed','Shipped','In transit','Out for delivery','Delivered','On hold'].map(v => '<option value="'+esc(v)+'"'+(String(claim.tracking_status||'')===v?' selected':'')+'>'+(v||'-- not set --')+'</option>').join('')}
     </select>
+    <label for="tracking_location">Current location</label>
+    <input id="tracking_location" name="tracking_location" type="text" maxlength="120" value="${esc(claim.tracking_location || '')}" placeholder="e.g. Bangkok sorting center">
+    <label for="tracking_eta">Estimated delivery (optional)</label>
+    <input id="tracking_eta" name="tracking_eta" type="text" maxlength="60" value="${esc(claim.tracking_eta || '')}" placeholder="YYYY-MM-DD or text">
     <label for="tracking_carrier">Carrier name</label>
     <input id="tracking_carrier" name="tracking_carrier" type="text" maxlength="80" value="${esc(claim.tracking_carrier || '')}" placeholder="DHL / Royal Mail / UPS">
-    <label for="tracking_number">Tracking number</label>
+    <label for="tracking_number">Carrier tracking number</label>
     <input id="tracking_number" name="tracking_number" type="text" maxlength="120" value="${esc(claim.tracking_number || '')}">
     <label for="tracking_url">Tracking link (official carrier URL)</label>
     <input id="tracking_url" name="tracking_url" type="url" maxlength="500" value="${esc(claim.tracking_url || '')}" placeholder="https://...">
@@ -742,19 +748,27 @@ ${flash(ctx.query)}
     if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/claims?err=CSRF+check+failed');
 
     const id = Number(ctx.params.id);
+    const trackingCode = String(form.tracking_code || '').trim().slice(0, 40) || null;
     const trackingStatus = String(form.tracking_status || '').trim().slice(0, 40) || null;
+    const trackingLocation = String(form.tracking_location || '').trim().slice(0, 120) || null;
+    const trackingEta = String(form.tracking_eta || '').trim().slice(0, 60) || null;
     const trackingCarrier = String(form.tracking_carrier || '').trim().slice(0, 80) || null;
     const trackingNumber = String(form.tracking_number || '').trim().slice(0, 120) || null;
     let trackingUrl = String(form.tracking_url || '').trim().slice(0, 500) || null;
     if (trackingUrl && !/^https?:\/\//i.test(trackingUrl)) trackingUrl = null;
     const trackingNote = String(form.tracking_note || '').trim().slice(0, 200) || null;
+    const ts = now();
 
     db.prepare(
       `UPDATE claims
-          SET tracking_status = ?, tracking_carrier = ?, tracking_number = ?, tracking_url = ?, tracking_note = ?, updated_at = ?
+          SET tracking_code = COALESCE(?, tracking_code),
+              tracking_status = ?, tracking_location = ?, tracking_eta = ?,
+              tracking_carrier = ?, tracking_number = ?, tracking_url = ?, tracking_note = ?,
+              tracking_updated_at = ?, updated_at = ?
         WHERE id = ?`
-    ).run(trackingStatus, trackingCarrier, trackingNumber, trackingUrl, trackingNote, now(), id);
+    ).run(trackingCode, trackingStatus, trackingLocation, trackingEta, trackingCarrier, trackingNumber, trackingUrl, trackingNote, ts, ts, id);
 
+    addEvent(id, 'tracking_update', [trackingStatus, trackingLocation, trackingNote].filter(Boolean).join(' | ') || 'Tracking updated');
     audit({ staffId: session.staff_id, action: 'claim.tracking', entity: 'claim', entityId: id, detail: trackingStatus || trackingNumber || 'updated', ip: ctx.ip });
     redirect(ctx.res, `/admin/claims/${id}?ok=Tracking+updated`);
   });

@@ -22,6 +22,9 @@ function findByKey(ctx, key) {
                   FROM claims c
              LEFT JOIN destinations d ON d.id = c.destination_id`;
 
+  if (/^trk-[a-z0-9]{6,20}$/i.test(raw)) {
+    return db.prepare(`${base} WHERE UPPER(c.tracking_code) = UPPER(?)`).get(raw);
+  }
   if (/^ll-[a-z0-9]{4,10}$/i.test(raw)) {
     return db.prepare(`${base} WHERE UPPER(c.ref) = UPPER(?)`).get(raw);
   }
@@ -205,25 +208,27 @@ function register(router) {
     const timeline = events(claim.id)
       .map(
         (e) =>
-          `<li><strong>${esc(t(locale, `status.${e.status}`))}</strong> <span class="muted">· ${esc(
-            e.created_at.slice(0, 16).replace('T', ' ')
-          )}</span>${e.note ? `<br><span class="muted">${esc(e.note)}</span>` : ''}</li>`
+          `<li style="margin:0 0 10px 0;"><strong>${esc(t(locale, `status.${e.status}`) || e.status)}</strong> <span class="muted">- ${esc((e.created_at || '').slice(0, 16).replace('T', ' '))}</span>${e.note ? `<br><span class="muted">${esc(e.note)}</span>` : ''}</li>`
       )
       .join('');
 
-    const hasTracking = Boolean(claim.tracking_status || claim.tracking_number || claim.tracking_url || claim.tracking_note);
     const tracking = `
       <div class="panel">
         <h2>Track your package</h2>
-        <p class="muted">Delivery status for this gift. If a carrier tracking link is available, you can open it here.</p>
+        <p class="muted">Delivery status for this gift. Tracking updates are set by our team.</p>
         <table>
+          <tr><th>Tracking code</th><td class="mono">${esc(claim.tracking_code || claim.ref || '-')}</td></tr>
           <tr><th>Status</th><td>${esc(claim.tracking_status || 'Being prepared')}</td></tr>
+          <tr><th>Current location</th><td>${esc(claim.tracking_location || 'Not set yet')}</td></tr>
           ${claim.tracking_carrier ? `<tr><th>Carrier</th><td>${esc(claim.tracking_carrier)}</td></tr>` : ''}
-          ${claim.tracking_number ? `<tr><th>Tracking number</th><td class="mono">${esc(claim.tracking_number)}</td></tr>` : ''}
+          ${claim.tracking_number ? `<tr><th>Carrier tracking number</th><td class="mono">${esc(claim.tracking_number)}</td></tr>` : ''}
+          ${claim.tracking_eta ? `<tr><th>Estimated delivery</th><td>${esc(claim.tracking_eta)}</td></tr>` : ''}
+          <tr><th>Last updated</th><td>${esc((claim.tracking_updated_at || claim.updated_at || '').slice(0,16).replace('T',' '))}</td></tr>
         </table>
-        ${claim.tracking_note ? `<p class="muted">${esc(claim.tracking_note)}</p>` : ''}
+        ${claim.tracking_note ? `<p class="muted"><strong>Update:</strong> ${esc(claim.tracking_note)}</p>` : ''}
         ${claim.tracking_url ? `<p><a class="btn btn-sm" href="${esc(claim.tracking_url)}" target="_blank" rel="noopener">Open carrier tracking</a></p>` : ''}
-        ${!hasTracking ? '<p class="hint">Tracking details will appear here when your gift is on the way.</p>' : ''}
+        <h3 style="margin-top:14px;">Tracking history</h3>
+        ${timeline ? `<ul style="list-style:none;padding:0;margin:10px 0 0 0;border-left:2px solid #eadcc5;padding-left:14px;">${timeline}</ul>` : '<p class="muted">No tracking history yet.</p>'}
       </div>`;
 
     const body = `
@@ -269,6 +274,7 @@ function register(router) {
     const city = String(form.city || '').trim().slice(0, 120);
     const locale = LOCALE_CODES.includes(form.locale) ? form.locale : claim.locale;
     const giftPreference = String(form.gift_preference || '').trim().slice(0, 60) || null;
+    const trackingCode = claim.tracking_code || ('TRK-' + require('node:crypto').randomBytes(4).toString('hex').toUpperCase());
 
     db.prepare(
       `UPDATE claims
@@ -280,19 +286,24 @@ function register(router) {
               gift_preference = ?,
               status      = CASE WHEN status = 'reserved' THEN 'claimed' ELSE status END,
               claimed_at  = COALESCE(claimed_at, ?),
-              updated_at  = ?
+              updated_at  = ?,
+              tracking_code = COALESCE(tracking_code, ?),
+              tracking_status = COALESCE(NULLIF(tracking_status,''), 'Claim received'),
+              tracking_updated_at = COALESCE(tracking_updated_at, ?)
         WHERE id = ?`
-    ).run(familyName, phone, email, city, locale, now(), now(), claim.id);
+    ).run(familyName, phone, email, city, locale, giftPreference, now(), now(), trackingCode, now(), claim.id);
 
     addEvent(claim.id, 'claimed', null);
+    if (!claim.tracking_code) addEvent(claim.id, 'tracking_created', 'Tracking code: ' + trackingCode);
 
     await telegram.notify(
-      `<b>Details confirmed</b> · ${telegram.escapeHtml(claim.ref)}\n` +
-        `Name: ${telegram.escapeHtml(familyName || claim.family_name || '—')}\n` +
-        `Phone: ${telegram.escapeHtml(phone || claim.phone || '—')}\n` +
-        `City: ${telegram.escapeHtml(city || claim.city || '—')}\n` +
+      `<b>Details confirmed</b> - ${telegram.escapeHtml(claim.ref)}\n` +
+        `Name: ${telegram.escapeHtml(familyName || claim.family_name || '-')}\n` +
+        `Phone: ${telegram.escapeHtml(phone || claim.phone || '-')}\n` +
+        `City: ${telegram.escapeHtml(city || claim.city || '-')}\n` +
         `Language: ${telegram.escapeHtml(locale)}\n` +
-        `Preference: ${telegram.escapeHtml(giftPreference || claim.gift_preference || '-')}`
+        `Preference: ${telegram.escapeHtml(giftPreference || claim.gift_preference || '-')}\n` +
+        `Tracking: ${telegram.escapeHtml(trackingCode)}`
     );
 
     redirect(ctx.res, `/g/${claim.ref}?saved=1`);
@@ -311,13 +322,24 @@ function register(router) {
 
   /* ------------------------- code entry ------------------------- */
 
+  router.get('/track', (ctx) => codeEntryPage(ctx));
+  router.post('/track', async (ctx) => {
+    const form = parseForm(await readBody(ctx.req, 16 * 1024));
+    const raw = String(form.code || '').trim().toUpperCase().replace(/\s+/g, '');
+    if (!/^(LL|TRK)-[A-Z0-9]{4,20}$/.test(raw)) return codeEntryPage(ctx, { error: true });
+    if (claimRateLimited(ctx)) return codeEntryPage(ctx, { error: true });
+    const claim = findByKey(ctx, raw);
+    if (!claim) { noteClaimMiss(ctx); return codeEntryPage(ctx, { error: true }); }
+    redirect(ctx.res, `/g/${claim.ref}`);
+  });
+
   router.get('/claim', (ctx) => codeEntryPage(ctx));
 
   router.post('/claim', async (ctx) => {
     const form = parseForm(await readBody(ctx.req, 16 * 1024));
     const raw = String(form.code || '').trim().toUpperCase().replace(/\s+/g, '');
 
-    if (!/^LL-[A-Z0-9]{4,10}$/.test(raw)) return codeEntryPage(ctx, { error: true });
+    if (!/^(LL|TRK)-[A-Z0-9]{4,20}$/.test(raw)) return codeEntryPage(ctx, { error: true });
 
     if (claimRateLimited(ctx)) return codeEntryPage(ctx, { error: true });
 
