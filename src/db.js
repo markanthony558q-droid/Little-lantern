@@ -289,6 +289,7 @@ CREATE INDEX IF NOT EXISTS idx_signups_ref ON signups(ref);
     addS('signups','email_verified_at','TEXT');
     addS('signups','email_verify_token_hash','TEXT');
     addS('signups','email_verify_expires_at','TEXT');
+    addS('signups','email_verify_sent_at','TEXT');
     addS('signups','membership_card_status',"TEXT NOT NULL DEFAULT 'signup'");
     addS('signups','membership_card_note','TEXT');
     try { d.prepare("UPDATE signups SET approved_at=updated_at WHERE approved_at IS NULL AND status IN ('approved','delivered')").run(); } catch {}
