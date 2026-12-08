@@ -309,6 +309,13 @@ CREATE INDEX IF NOT EXISTS idx_marketers_code ON marketers(code);
 CREATE INDEX IF NOT EXISTS idx_signups_marketer ON signups(marketer_id);
 `);
   } catch {}
+  // Email is optional for legacy accounts but unique when present, because
+  // members now log in with email + password.
+  try {
+    d.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_signups_email_unique ON signups(LOWER(email)) WHERE email IS NOT NULL AND trim(email) <> ''");
+  } catch {
+    try { d.exec("CREATE INDEX IF NOT EXISTS idx_signups_email ON signups(email)"); } catch {}
+  }
   try {
     const row = d.prepare("SELECT value FROM settings WHERE key='signups_open'").get();
     if (!row) d.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES ('signups_open','1')").run();
