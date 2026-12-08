@@ -334,7 +334,8 @@ ${flash(ctx.query)}
     const marketer = db.prepare('SELECT * FROM marketers WHERE id=?').get(Number(ctx.params.id));
     if (!marketer) return sendHtml(ctx.res, 404, 'Not found');
     const signups = db.prepare('SELECT name,email,country,phone,created_at,ref,status FROM signups WHERE marketer_id=? ORDER BY id DESC').all(marketer.id);
-    const signupRows = signups.map((s) => '<tr><td>' + esc(s.name || '—') + '</td><td>' + esc(s.email || '—') + '</td><td>' + esc(s.country || '—') + '</td><td>' + esc(s.phone || '—') + '</td><td>' + esc(s.created_at || '—') + '</td><td class="mono">' + esc(s.ref) + '</td></tr>').join('');
+    const countryNames = {TH:'Thailand',MY:'Malaysia',MM:'Myanmar',ID:'Indonesia',VN:'Vietnam',OTHER:'Other'};
+    const signupRows = signups.map((s) => '<tr><td>' + esc(s.name || '—') + '</td><td>' + esc(s.email || '—') + '</td><td>' + esc(countryNames[s.country] || s.country || '—') + '</td><td>' + esc(s.phone || '—') + '</td><td>' + esc(s.created_at || '—') + '</td><td class="mono">' + esc(s.ref) + '</td></tr>').join('');
     const shareLink = BASE_URL + '/signup?mk=' + encodeURIComponent(marketer.code);
     const body = flash(ctx.query) + '<p><a href="/admin/marketers">← Back to marketers</a></p><h1>' + esc(marketer.name) + '</h1>' +
       '<div class="panel"><p><strong>Email:</strong> ' + esc(marketer.email || '—') + '</p><p><strong>Country:</strong> ' + esc(marketer.country || '—') + '</p>' +
