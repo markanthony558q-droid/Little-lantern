@@ -288,7 +288,7 @@ function remainingToday() {
 
 async function sendTransactional({ to, subject, html, text }) {
   const recipient = String(to || '').trim().toLowerCase();
-  if (!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(recipient)) {
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(recipient)) {
     return { ok: false, error: 'invalid-address', to: recipient };
   }
   if (!configured()) return { ok: false, error: status().reason, skipped: true, to: recipient };
