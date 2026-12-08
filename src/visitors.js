@@ -73,31 +73,9 @@ function isPrivate(ip) {
 
 function deviceOf(ua) {
   const s = String(ua || '');
-  const os = /Android/i.test(s)
-    ? 'Android'
-    : /iPhone|iPad|iPod/i.test(s)
-      ? 'iOS'
-      : /Windows/i.test(s)
-        ? 'Windows'
-        : /Mac OS X/i.test(s)
-          ? 'macOS'
-          : /Linux/i.test(s)
-            ? 'Linux'
-            : 'Unknown device';
-
-  const app = /Edg\//i.test(s)
-    ? 'Edge'
-    : /OPR\/|Opera/i.test(s)
-      ? 'Opera'
-      : /Firefox\//i.test(s)
-        ? 'Firefox'
-        : /Chrome\//i.test(s)
-          ? 'Chrome'
-          : /Safari\//i.test(s)
-            ? 'Safari'
-            : 'Browser';
-
-  return `${app} on ${os}`;
+  if (!s) return '🙂 Unknown';
+  const mobile = /Mobile|Android|iPhone|iPad|iPod/i.test(s);
+  return mobile ? '📱 Phone 🙂' : '💻 Laptop 🙂';
 }
 
 /* ------------------------------------------------------------------ *
@@ -246,18 +224,21 @@ async function record(req, { path, locale, ip, visitorId }) {
   if (Date.now() - lastTelegramPing > 60 * 1000) {
     lastTelegramPing = Date.now();
     const where = [row.city, row.country_name].filter(Boolean).join(', ') || 'Unknown location';
-    const refCode = path.startsWith('/g/') ? (path.split('/')[2] || '') : '';
+    const refCode = path.startsWith('/g/')
+      ? (path.split('/')[2] || '')
+      : (new URLSearchParams((safePath.split('?')[1] || '')).get('ref') || '');
+    const hasCode = Boolean(refCode);
     const msg =
-        '<b>?? New visitor</b>\n' +
+        '<b>' + (hasCode ? '🔔 New visitor (referral link)' : '🔔 New visitor (no code)') + '</b>\n' +
         (row.flag || '') + ' ' + telegram.escapeHtml(where) + '\n' +
         'IP: <code>' + telegram.escapeHtml(row.ip || '-') + '</code>\n' +
         'Page: <code>' + telegram.escapeHtml(safePath) + '</code>\n' +
-        (refCode ? 'Link code: <code>' + telegram.escapeHtml(refCode) + '</code>\n' : '') +
-        'Lang: ' + telegram.escapeHtml(row.locale || '-') + ' ? ' + telegram.escapeHtml(deviceOf(row.user_agent));
+        (hasCode ? 'Referral code: <code>' + telegram.escapeHtml(refCode) + '</code>\n' : 'Referral code: none\n') +
+        'Device: ' + telegram.escapeHtml(deviceOf(row.user_agent));
     const buttons = {
       inline_keyboard: [
-        [{ text: '? Open signups', callback_data: 'signup:open' }, { text: '? Close signups', callback_data: 'signup:close' }],
-        [{ text: '?? Pending signups', callback_data: 'signup:list' }, { text: '?? Open admin', url: (process.env.BASE_URL || '').replace(/\/+$/,'') + '/admin' }]
+        [{ text: '✅ Open signups', callback_data: 'signup:open' }, { text: '⛔ Close signups', callback_data: 'signup:close' }],
+        [{ text: '📋 Pending signups', callback_data: 'signup:list' }, { text: '🔗 Open admin', url: (process.env.BASE_URL || '').replace(/\/+$/,'') + '/admin' }]
       ]
     };
     await telegram.sendMessage(msg, { replyMarkup: buttons }).catch(() => {});
