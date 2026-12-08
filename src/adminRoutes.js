@@ -1575,6 +1575,47 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
     sun: 'Sunday'
   };
 
+  router.get('/admin/backup', async (ctx) => {
+    const session = await requireStaff(ctx); if (!session) return;
+    const data = {
+      exported_at: new Date().toISOString(),
+      settings: db.prepare('SELECT * FROM settings').all(),
+      signups: db.prepare('SELECT * FROM signups').all(),
+      claims: db.prepare('SELECT * FROM claims').all(),
+      support_messages: db.prepare('SELECT * FROM support_messages').all()
+    };
+    ctx.res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="little-lantern-backup.json"',
+      'Cache-Control': 'no-store'
+    });
+    ctx.res.end(JSON.stringify(data, null, 2));
+  });
+
+  router.post('/admin/restore', async (ctx) => {
+    const session = await requireStaff(ctx); if (!session) return;
+    const form = parseForm(await readBody(ctx.req, 5 * 1024 * 1024));
+    if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/settings?err=CSRF+check+failed');
+    let data;
+    try { data = JSON.parse(String(form.backup_json||'')); } catch { return redirect(ctx.res, '/admin/settings?err=Invalid+backup+JSON'); }
+    const tables = ['settings','signups','claims','support_messages'];
+    let restored = 0;
+    for (const t of tables) {
+      const rows = Array.isArray(data[t]) ? data[t] : [];
+      for (const row of rows) {
+        try {
+          const cols = Object.keys(row);
+          if (!cols.length) continue;
+          const placeholders = cols.map(()=>'?').join(',');
+          db.prepare(`INSERT OR REPLACE INTO ${t} (${cols.join(',')}) VALUES (${placeholders})`).run(...cols.map(c=>row[c]));
+          restored++;
+        } catch {}
+      }
+    }
+    audit({ staffId: session.staff_id, action: 'restore', entity: 'backup', detail: 'rows='+restored, ip: ctx.ip });
+    redirect(ctx.res, '/admin/settings?saved=Restored+' + restored + '+rows');
+  });
+
   router.get('/admin/settings', async (ctx) => {
     const session = await requireStaff(ctx); if (!session) return;
     const keys = ['site_name','campaign','support_whatsapp','support_line','support_telegram','support_email','signups_open','visitor_pings','home_hero_title','home_hero_sub','home_cta','home_markets_sub','give1_title','give1_img','give2_title','give2_img','give3_title','give3_img'];
@@ -1623,6 +1664,17 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
           <button class="btn" type="submit">Setup Telegram webhook + menu</button>
         </form>
         <p class="muted" style="margin-top:10px;">LINE: set Support LINE in settings above (ID or link). It shows on the support page for Asians in Asia.</p>
+      </div>
+      <div class="panel" style="margin-top:16px;">
+        <h2>Backup / restore (free safety)</h2>
+        <p class="muted">Render free storage can reset on redeploy/restart. Download a backup regularly. If data resets, restore it here.</p>
+        <p><a class="btn btn-sm" href="/admin/backup">Download backup JSON</a></p>
+        <form method="post" action="/admin/restore">
+          <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
+          <label>Paste backup JSON to restore</label>
+          <textarea name="backup_json" rows="6" placeholder='{"settings":[...],"signups":[...]}'></textarea>
+          <div class="form-actions"><button class="btn btn-sm" type="submit">Restore backup</button></div>
+        </form>
       </div>`;
     sendHtml(ctx.res,200,adminPage({title:'Settings',staff:session,csrf:session.csrf,body}));
   });
