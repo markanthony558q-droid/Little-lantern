@@ -286,6 +286,9 @@ CREATE INDEX IF NOT EXISTS idx_signups_ref ON signups(ref);
     addS('signups','charges','TEXT');
     addS('signups','payment_status','TEXT');
     addS('signups','invoice_note','TEXT');
+    addS('signups','email_verified_at','TEXT');
+    addS('signups','email_verify_token_hash','TEXT');
+    addS('signups','email_verify_expires_at','TEXT');
   } catch {}
   try {
     const row = d.prepare("SELECT value FROM settings WHERE key='signups_open'").get();
