@@ -557,8 +557,9 @@ function register(router) {
     const body = `
 <section class="section">
   <div class="wrap">
-    <h1>Sign up for a gift</h1>
-    <p class="lead">Register your family. We confirm details before anything is sent. No fees, ever.</p>
+    <h1>Sign up for a gift and membership</h1>
+    <p class="lead">Register your family. Your Little Lantern membership card is included in the delivery package. No fees, ever.</p>
+    ${ctx.query.err==='1' ? '<div class="notice notice-error">Please enter your name, phone, a valid email address and a password of at least 6 characters.</div>' : ''}
     ${!open ? '<div class="notice"><strong>Signups are paused right now.</strong> Please check back soon.</div>' : ''}
     ${sent ? '<div class="notice"><strong>Your membership registration was received.</strong><p>Membership code: <span class="mono" style="font-size:1.2rem;">'+esc(ref)+'</span></p><p>We sent an email verification link to your email address. Verify your email and wait for the Little Lantern team to approve your registration before dashboard access is activated.</p>'+(ctx.query.mail==='setup' ? '<p class="muted">Email delivery is not configured yet. Please contact support or try again after the email service is enabled.</p>' : '')+'<p><a class="btn" href="/signup/login">Go to log in</a> <a class="btn btn-outline" href="/signup/status?ref='+encodeURIComponent(ref)+'">Check status</a></p></div>' : ''}
     <div class="panel">
@@ -569,6 +570,7 @@ function register(router) {
         <input id="phone" name="phone" type="text" maxlength="60" required>
         <label for="email">Email (required for account verification)</label>
         <input id="email" name="email" type="email" maxlength="200" required autocomplete="email">
+        <p class="small muted">We will send a verification link to this address. We never ask for your email password.</p>
         <label for="city">City</label>
         <input id="city" name="city" type="text" maxlength="120">
         <label for="country">Country</label>
