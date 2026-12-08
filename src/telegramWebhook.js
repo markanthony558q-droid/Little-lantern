@@ -231,7 +231,7 @@ async function handleUpdate(update) {
         const ref = String(arg||'').trim().toUpperCase();
         const row = db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref);
         if (!row) { await telegram.sendMessage('Signup not found: ' + telegram.escapeHtml(ref), { chatId }); return { ok: true }; }
-        db.prepare("UPDATE signups SET status='delivered', updated_at=? WHERE id=?").run(now(), row.id);
+        db.prepare("UPDATE signups SET status='delivered', membership_card_status='delivered', approved_at=COALESCE(approved_at,?), updated_at=? WHERE id=?").run(now(), now(), row.id);
         await telegram.sendMessage('Delivered: <b>' + telegram.escapeHtml(row.ref) + '</b> (' + telegram.escapeHtml(maskName(row.name)) + ')', { chatId });
         return { ok: true };
       }
@@ -326,7 +326,7 @@ async function handleUpdate(update) {
         if (action === 'deliver') {
           const row = db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref);
           if (!row) { await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Signup not found', show_alert: true }); return { ok: true }; }
-          db.prepare("UPDATE signups SET status='delivered', updated_at=? WHERE id=?").run(now(), row.id);
+          db.prepare("UPDATE signups SET status='delivered', membership_card_status='delivered', approved_at=COALESCE(approved_at,?), updated_at=? WHERE id=?").run(now(), now(), row.id);
           await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Marked delivered' });
           await minimize('📦 Delivered ' + row.ref);
           await telegram.sendMessage('📦 Marked as delivered: <b>' + telegram.escapeHtml(row.ref) + '</b> (' + telegram.escapeHtml(maskName(row.name)) + ')', { chatId });
@@ -346,7 +346,7 @@ async function handleUpdate(update) {
           return { ok: true };
         }
         if (action === 'wait') {
-          db.prepare("UPDATE signups SET status='waiting', updated_at=? WHERE id=?").run(now(), row.id);
+          db.prepare("UPDATE signups SET status='waiting', approved_at=NULL, updated_at=? WHERE id=?").run(now(), row.id);
           await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Marked as waiting' });
           await minimize('⏳ Waiting ' + row.ref);
           await telegram.sendMessage('⏳ Marked as waiting: <b>' + telegram.escapeHtml(row.ref) + '</b> (' + telegram.escapeHtml(maskName(row.name)) + ')', { chatId });
