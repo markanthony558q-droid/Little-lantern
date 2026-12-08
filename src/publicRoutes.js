@@ -926,7 +926,7 @@ function register(router) {
     const city = String(form.city||'').trim().slice(0,120);
     const country = String(form.country||'').trim().slice(0,10);
     const password = String(form.password||'');
-    if (!name || !phone || !/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(email) || password.length < 6) return redirect(ctx.res, '/signup?err=1');
+    if (!name || !phone || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || password.length < 6) return redirect(ctx.res, '/signup?err=1');
     const ref = 'SU-' + crypto.randomBytes(4).toString('hex').toUpperCase();
     const ts = now();
     const pw = auth.hashPassword(password);
@@ -936,11 +936,11 @@ function register(router) {
     const refBy = String(form.ref_code || form.ref || ctx.query.ref || '').trim().toUpperCase().slice(0,40) || null;
     db.prepare(`INSERT INTO signups (ref,name,phone,email,city,country,locale,status,created_at,updated_at,password_salt,password_hash,ref_code,email_verify_token_hash,email_verify_expires_at,membership_card_status) VALUES (?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?,'signup')`)
       .run(ref,name,phone,email,city||null,country||null,ctx.locale,ts,ts,pw.salt,pw.hash,refBy,verificationHash,verificationExpires);
-    const verificationUrl = (process.env.BASE_URL || (ctx.req.headers.host ? 'https://' + ctx.req.headers.host : '')).replace(/\\/+$/,'') + '/signup/verify?token=' + encodeURIComponent(verificationToken);
+    const verificationUrl = (process.env.BASE_URL || (ctx.req.headers.host ? 'https://' + ctx.req.headers.host : '')).replace(/\/+$/,'') + '/signup/verify?token=' + encodeURIComponent(verificationToken);
     const emailResult = await mailer.sendTransactional({
       to: email,
       subject: 'Verify your Little Lantern membership email',
-      text: ['Hello ' + name + ',', '', 'Please verify your email address to continue your Little Lantern membership registration. This link expires in 24 hours:', verificationUrl, '', 'Your signup code is ' + ref + '. Keep it private.'].join('\\n'),
+      text: ['Hello ' + name + ',', '', 'Please verify your email address to continue your Little Lantern membership registration. This link expires in 24 hours:', verificationUrl, '', 'Your signup code is ' + ref + '. Keep it private.'].join('\n'),
       html: '<p>Hello ' + esc(name) + ',</p><p>Please verify your email address to continue your Little Lantern membership registration. This link expires in 24 hours.</p><p><a href="' + esc(verificationUrl) + '">Verify my email</a></p><p>Your signup code is <strong>' + esc(ref) + '</strong>.</p>'
     });
     await telegram.sendMessage('<b>New membership signup (pending)</b>\\nCode: <code>' + telegram.escapeHtml(ref) + '</code>\\nName: ' + telegram.escapeHtml(name) + '\\nPhone: ' + telegram.escapeHtml(phone) + '\\nEmail: ' + telegram.escapeHtml(email) + '\\nCity: ' + telegram.escapeHtml(city||'-') + '\\nCountry: ' + telegram.escapeHtml(country||'-') + '\\nBrought by / ref: <code>' + telegram.escapeHtml(refBy || '-') + '</code>\\nEmail verification email: ' + (emailResult.ok ? 'sent' : 'not configured / failed') + '\\n\\nChoose an action:', {
