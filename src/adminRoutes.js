@@ -301,7 +301,7 @@ ${flash(ctx.query)}
       <h1>Signups</h1>
       <p class="muted">Approve/deny in Telegram, or update here. Upload a gift after approval.</p>
       <div class="panel"><table><tr><th>Ref</th><th>Name</th><th>Phone</th><th>Country</th><th>Via</th><th>Status</th><th>Code</th><th></th></tr>
-      ${rows.map(r=>`<tr><td class="mono">${esc(r.ref)}</td><td>${esc(r.name||'')}</td><td>${esc(maskPhone(r.phone||''))}</td><td>${esc(r.country||'')}</td><td>${esc(r.marketer_name ? r.marketer_name + ' (' + r.marketer_code + ')' : (r.ref_code||'â€”'))}</td><td>${esc(r.status)}</td><td class="mono">${esc(r.verify_code||'')}</td><td><a class="btn btn-sm" href="/admin/signups/${r.id}">Open</a></td></tr>`).join('') || '<tr><td colspan="8" class="muted">No signups yet.</td></tr>'}
+      ${rows.map(r=>`<tr><td class="mono">${esc(r.ref)}</td><td>${esc(r.name||'')}</td><td>${esc(maskPhone(r.phone||''))}</td><td>${esc(r.country||'')}</td><td>${esc(r.marketer_name ? r.marketer_name + ' (' + r.marketer_code + ')' : (r.ref_code||'-'))}</td><td>${esc(r.status)}</td><td class="mono">${esc(r.verify_code||'')}</td><td><a class="btn btn-sm" href="/admin/signups/${r.id}">Open</a></td></tr>`).join('') || '<tr><td colspan="8" class="muted">No signups yet.</td></tr>'}
       </table></div>`;
     sendHtml(ctx.res,200,adminPage({title:'Signups',staff:session,csrf:session.csrf,body}));
   });
@@ -322,8 +322,8 @@ ${flash(ctx.query)}
         <p><strong>Verification code:</strong> <span class="mono">${esc(row.verify_code||'-')}</span></p>
         <p><strong>Referral code:</strong> <span class="mono">${esc(row.ref)}</span></p>
         <p><strong>Referred by:</strong> <span class="mono">${esc(row.ref_code||'-')}</span></p>
-        <p><strong>Marketer:</strong> ${viaMarketer ? `<a href="/admin/marketers/${viaMarketer.id}">${esc(viaMarketer.name)}</a> <span class="mono">${esc(viaMarketer.code)}</span>` : '<span class="muted">â€”</span>'}</p>
-        <p><strong>People brought:</strong> ${esc(row.referral_type === 'marketer' ? 'â€”' : String((db.prepare("SELECT COUNT(*) AS c FROM signups WHERE UPPER(ref_code)=UPPER(?)").get(row.ref)||{c:0}).c || 0))}</p>
+        <p><strong>Marketer:</strong> ${viaMarketer ? `<a href="/admin/marketers/${viaMarketer.id}">${esc(viaMarketer.name)}</a> <span class="mono">${esc(viaMarketer.code)}</span>` : '<span class="muted">-</span>'}</p>
+        <p><strong>People brought:</strong> ${esc(row.referral_type === 'marketer' ? '-' : String((db.prepare("SELECT COUNT(*) AS c FROM signups WHERE UPPER(ref_code)=UPPER(?)").get(row.ref)||{c:0}).c || 0))}</p>
       </div>
       <div class="panel">
         <h2>Temporary password</h2>
@@ -842,7 +842,7 @@ ${flash(ctx.query)}
     const table = rows.map((m) => `<tr>
       <td>${esc(m.name)}</td>
       <td class="mono">${esc(m.code)}</td>
-      <td>${esc(m.country || 'â€”')}</td>
+      <td>${esc(m.country || '-')}</td>
       <td>${esc(String(m.clicks || 0))}</td>
       <td>${esc(String(m.signup_count || 0))}</td>
       <td>${m.active ? '<span class="badge badge-ok">active</span>' : '<span class="badge">paused</span>'}</td>
@@ -936,7 +936,7 @@ ${flash(ctx.query)}
     const signupRows = signups.map((s) => `<tr>
       <td class="mono"><a href="/admin/signups/${s.id}">${esc(s.ref)}</a></td>
       <td>${esc(s.name || '')}</td>
-      <td>${esc(canSeePii(session) ? s.phone || 'â€”' : maskPhone(s.phone || ''))}</td>
+      <td>${esc(canSeePii(session) ? s.phone || '-' : maskPhone(s.phone || ''))}</td>
       <td>${esc(s.city || '')} / ${esc(s.country || '')}</td>
       <td>${esc(s.status)}</td>
       <td class="nowrap">${esc(String(s.created_at || '').slice(0, 10))}</td>
@@ -944,7 +944,7 @@ ${flash(ctx.query)}
     const body = `
 ${flash(ctx.query)}
 <h1>${esc(m.name)}</h1>
-<p class="muted">Marketer code <span class="mono">${esc(m.code)}</span> Â· ${m.active ? '<span class="badge badge-ok">active</span>' : '<span class="badge">paused</span>'}</p>
+<p class="muted">Marketer code <span class="mono">${esc(m.code)}</span> &middot; ${m.active ? '<span class="badge badge-ok">active</span>' : '<span class="badge">paused</span>'}</p>
 <div class="panel">
   <h2>Share link</h2>
   <p class="muted">Give this link to the marketer. It is short, free and works on any phone. It opens the signup page with their code already filled in.</p>
@@ -955,7 +955,7 @@ ${flash(ctx.query)}
 </div>
 <div class="panel">
   <h2>Results</h2>
-  <p><strong>Link clicks:</strong> ${esc(String(m.clicks || 0))} Â· <strong>Signups:</strong> ${esc(String(stats.total))} Â· <strong>Approved:</strong> ${esc(String(stats.approved))} Â· <strong>Delivered:</strong> ${esc(String(stats.delivered))} Â· <strong>Pending:</strong> ${esc(String(stats.pending))}</p>
+  <p><strong>Link clicks:</strong> ${esc(String(m.clicks || 0))} &middot; <strong>Signups:</strong> ${esc(String(stats.total))} &middot; <strong>Approved:</strong> ${esc(String(stats.approved))} &middot; <strong>Delivered:</strong> ${esc(String(stats.delivered))} &middot; <strong>Pending:</strong> ${esc(String(stats.pending))}</p>
   <p class="muted">Clicks are counted once per visit to the marketer link. Signups are counted once per completed registration.</p>
 </div>
 <div class="panel">
