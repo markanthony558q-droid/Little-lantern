@@ -564,22 +564,28 @@ function register(router) {
     const ref = String(ctx.query.ref || '').trim();
     const marketerRef = marketers.getByCode(ref);
     const invitedBy = marketerRef && marketerRef.active ? marketerRef : null;
+    const signupError =
+      ctx.query.err === 'email' ? '<div class="notice notice-error"><strong>Please enter a valid email address.</strong> We use it to log in to your dashboard.</div>' :
+      ctx.query.err === 'duplicate' ? '<div class="notice notice-error"><strong>That email is already registered.</strong> <a href="/signup/login">Log in instead</a>, or use a different email address.</div>' :
+      ctx.query.err === '1' ? '<div class="notice notice-error"><strong>Please fill in your name, phone, email and password.</strong></div>' :
+      '';
     const body = `
 <section class="section">
   <div class="wrap">
     <h1>Sign up for a gift</h1>
     <p class="lead">Register your family. We confirm details before anything is sent. No fees, ever.</p>
     ${!open ? '<div class="notice"><strong>Signups are paused right now.</strong> Please check back soon.</div>' : ''}
+    ${signupError}
     ${invitedBy ? `<div class="notice"><strong>Invited by ${esc(invitedBy.name)}.</strong> Your signup will be linked to this marketer.</div>` : ''}
-    ${sent ? '<div class="notice"><strong>Thank you - your signup was received.</strong><p>Your signup code: <span class="mono" style="font-size:1.2rem;">'+esc(ref)+'</span></p><p>Keep this code safe. Use it with the password you created to log in to your dashboard.</p><p><a class="btn" href="/signup/login">Log in to your dashboard</a> <a class="btn btn-outline" href="/signup/status?ref='+encodeURIComponent(ref)+'">Check status</a></p></div>' : ''}
+    ${sent ? '<div class="notice"><strong>Thank you - your signup was received.</strong><p>Log in with the email address and password you just used.</p><p><a class="btn" href="/signup/login">Log in to your dashboard</a></p></div>' : ''}
     <div class="panel">
       <form method="post" action="/signup">
         <label for="name">Full name</label>
         <input id="name" name="name" type="text" maxlength="120" required>
         <label for="phone">Phone / WhatsApp</label>
         <input id="phone" name="phone" type="text" maxlength="60" required>
-        <label for="email">Email (optional)</label>
-        <input id="email" name="email" type="email" maxlength="200">
+        <label for="email">Email (used to log in)</label>
+        <input id="email" name="email" type="email" maxlength="200" required autocomplete="email">
         <label for="city">City</label>
         <input id="city" name="city" type="text" maxlength="120">
         <label for="country">Country</label>
@@ -610,10 +616,10 @@ function register(router) {
     const body = `
 <section class="section"><div class="wrap">
   <h1>Check signup status</h1>
-  <p class="lead">Enter your signup code.</p>
+  <p class="lead">Enter your reference code.</p>
   <div class="panel">
     <form method="get" action="/signup/status">
-      <label for="ref">Signup code</label>
+      <label for="ref">Reference code</label>
       <input id="ref" name="ref" type="text" value="${esc(ref)}" placeholder="SU-XXXXXX" required>
       <div class="form-actions"><button class="btn" type="submit">Check</button></div>
     </form>
@@ -624,20 +630,23 @@ function register(router) {
   });
 
   router.get('/signup/login', (ctx) => {
+    const err = ctx.query.err === '1';
     const body = `
 <section class="section"><div class="wrap">
   <h1>Log in to your dashboard</h1>
-  <p class="lead">Use your signup code and password.</p>
+  <p class="lead">Use your email address and password.</p>
+  ${err ? '<div class="notice notice-error"><strong>Email or password not correct.</strong> Please try again.</div>' : ''}
   <div class="panel">
     <form method="post" action="/signup/login">
-      <label for="ref">Signup code</label>
-      <input id="ref" name="ref" type="text" placeholder="SU-XXXXXX" required>
+      <label for="email">Email address</label>
+      <input id="email" name="email" type="email" placeholder="you@example.com" required autocomplete="email" autofocus>
       <label for="password">Password</label>
       <input id="password" name="password" type="password" required autocomplete="current-password">
       <div class="form-actions"><button class="btn" type="submit">Log in</button></div>
     </form>
   </div>
-  <p class="muted">Use the signup code you received and the password you created.</p>
+  <p class="muted">Use the email address and password you used when you signed up.</p>
+  <p class="muted">Older accounts can still log in with their signup code (SU-XXXXXX) instead of email.</p>
   <p class="muted">If you were logged out unexpectedly, the free server may have restarted. Just log in again and refresh the page.</p>
   <p class="muted">If you have any problem retrieving your details, kindly contact our customer support.</p>
   <p><a class="btn btn-sm" href="/support">Contact customer support</a></p>
@@ -647,9 +656,17 @@ function register(router) {
 
   router.post('/signup/login', async (ctx) => {
     const form = parseForm(await readBody(ctx.req, 32 * 1024));
-    const ref = String(form.ref||'').trim().toUpperCase();
+    const identifier = String(form.email || form.ref || '').trim();
     const password = String(form.password||'');
-    const row = db.prepare('SELECT ref, phone, password_salt, password_hash FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref);
+    let row = null;
+    if (identifier.includes('@')) {
+      const email = identifier.toLowerCase();
+      const rows = db.prepare('SELECT ref, phone, email, password_salt, password_hash FROM signups WHERE LOWER(email)=? ORDER BY id ASC').all(email);
+      if (rows.length === 1) row = rows[0];
+    } else {
+      const ref = identifier.toUpperCase();
+      row = db.prepare('SELECT ref, phone, email, password_salt, password_hash FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref) || null;
+    }
     if (!row) return redirect(ctx.res, '/signup/login?err=1');
     const ok = row.password_hash && row.password_salt
       ? auth.verifyPassword(password, row.password_salt, row.password_hash)
@@ -691,14 +708,18 @@ function register(router) {
     </div>
     <form method="post" action="/account/logout"><button class="btn btn-outline btn-sm" type="submit">Log out</button></form>
   </div>
-  ${ctx.query.welcome==='1' ? '<div class="notice"><strong>Welcome! Your account is ready.</strong><p>Your signup code is: <span class="mono" style="font-size:1.1rem;">'+esc(row.ref)+'</span></p><p>Save this code and your password. You can log in anytime to check your dashboard.</p></div>' : ''}
+  ${ctx.query.welcome==='1' ? '<div class="notice"><strong>Welcome! Your account is ready.</strong><p>Your login email is: <span class="mono" style="font-size:1.1rem;">'+esc(row.email||'-')+'</span></p><p>Use this email and your password to log in anytime and check your dashboard.</p></div>' : ''}
   ${ctx.query.pw==='1' ? '<div class="notice"><strong>Password updated.</strong></div>' : ''}
+  ${ctx.query.err==='email' ? '<div class="notice notice-error"><strong>Please enter a valid email address.</strong></div>' : ''}
+  ${ctx.query.err==='duplicate' ? '<div class="notice notice-error"><strong>That email is already used by another account.</strong> Please choose a different email address.</div>' : ''}
+  ${ctx.query.profile==='1' ? '<div class="notice"><strong>Your details were saved.</strong></div>' : ''}
 
   <div class="panel track-panel">
     <div>
       <h2>Your status</h2>
       <p><span class="${statusClass}">${esc(statusLabel)}</span></p>
-      <p class="muted">Signup code: <span class="mono">${esc(row.ref)}</span></p>
+      <p class="muted">Login email: <span class="mono">${esc(row.email||'use your signup code')}</span></p>
+      <p class="muted">Reference code: <span class="mono">${esc(row.ref)}</span></p>
       ${row.status==='approved' && row.verify_code ? '<p><strong>Verification code:</strong> <span class="mono">'+esc(row.verify_code)+'</span></p>' : '<p class="muted">If approved, your verification code will appear here.</p>'}
     </div>
     <div>
@@ -814,8 +835,13 @@ function register(router) {
     const form = parseForm(await readBody(ctx.req, 32*1024));
     const name = String(form.name||'').trim().slice(0,120);
     const phone = String(form.phone||'').trim().slice(0,60);
-    const email = String(form.email||'').trim().slice(0,200);
+    const email = String(form.email||'').trim().toLowerCase().slice(0,200);
     const city = String(form.city||'').trim().slice(0,120);
+    if (email) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return redirect(ctx.res, '/account?err=email');
+      const taken = db.prepare('SELECT id FROM signups WHERE LOWER(email)=? AND id<>?').get(email, row.id);
+      if (taken) return redirect(ctx.res, '/account?err=duplicate');
+    }
     db.prepare('UPDATE signups SET name=?, phone=?, email=?, city=?, updated_at=? WHERE id=?').run(name||row.name, phone||row.phone, email||null, city||null, now(), row.id);
     // refresh cookie key if phone changed and no password-hash mode
     const token = Buffer.from(row.ref + ':' + (row.password_hash ? String(row.password_hash).slice(0,16) : phone)).toString('base64url');
@@ -875,11 +901,14 @@ function register(router) {
     if (!open) return redirect(ctx.res, '/signup');
     const name = String(form.name||'').trim().slice(0,120);
     const phone = String(form.phone||'').trim().slice(0,60);
-    const email = String(form.email||'').trim().slice(0,200);
+    const email = String(form.email||'').trim().toLowerCase().slice(0,200);
     const city = String(form.city||'').trim().slice(0,120);
     const country = String(form.country||'').trim().slice(0,10);
     const password = String(form.password||'');
     if (!name || !phone || password.length < 6) return redirect(ctx.res, '/signup?err=1');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return redirect(ctx.res, '/signup?err=email');
+    const taken = db.prepare('SELECT id FROM signups WHERE LOWER(email)=?').get(email);
+    if (taken) return redirect(ctx.res, '/signup?err=duplicate');
     const ref = 'SU-' + Math.random().toString(36).slice(2,8).toUpperCase();
     const ts = now();
     const pw = auth.hashPassword(password);
@@ -887,8 +916,13 @@ function register(router) {
     const refInfo = marketers.classifyReferral(refBy);
     const marketerId = refInfo.type === 'marketer' && refInfo.marketer ? refInfo.marketer.id : null;
     const referralType = refInfo.type || null;
-    db.prepare(`INSERT INTO signups (ref,name,phone,email,city,country,locale,status,created_at,updated_at,password_salt,password_hash,ref_code,marketer_id,referral_type) VALUES (?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?)`)
-      .run(ref,name,phone,email||null,city||null,country||null,ctx.locale,ts,ts,pw.salt,pw.hash,refBy,marketerId,referralType);
+    try {
+      db.prepare(`INSERT INTO signups (ref,name,phone,email,city,country,locale,status,created_at,updated_at,password_salt,password_hash,ref_code,marketer_id,referral_type) VALUES (?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?)`)
+        .run(ref,name,phone,email,city||null,country||null,ctx.locale,ts,ts,pw.salt,pw.hash,refBy,marketerId,referralType);
+    } catch (e) {
+      if (String(e && e.message || '').includes('UNIQUE')) return redirect(ctx.res, '/signup?err=duplicate');
+      throw e;
+    }
     const broughtBy = refInfo.marketer
       ? refInfo.code + ' (marketer: ' + refInfo.marketer.name + ')'
       : refBy || '-';

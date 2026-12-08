@@ -83,6 +83,70 @@ async function main() {
   res = await fetch(`${BASE}/healthz`);
   check('healthz', res.status === 200);
 
+  /* ---------- member email signup + login ---------- */
+  const memberCookies = jar();
+  const memberEmail = `smoke-${Date.now()}@example.com`;
+  const memberPassword = 'SmokeMember2026!';
+
+  res = await fetch(`${BASE}/signup`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      name: 'Smoke Test Member',
+      phone: '+66900000000',
+      email: memberEmail,
+      city: 'Bangkok',
+      country: 'TH',
+      password: memberPassword
+    })
+  });
+  memberCookies.absorb(res);
+  check('member signup with email succeeds', res.status === 303 && (res.headers.get('location') || '').includes('/account'), String(res.status));
+
+  res = await fetch(`${BASE}/account`, { headers: { cookie: memberCookies.header() } });
+  const memberDash = await res.text();
+  check('member dashboard opens after signup', res.status === 200 && memberDash.includes('Smoke Test Member'));
+  check('dashboard shows login email', memberDash.includes(memberEmail));
+  const memberRef = (memberDash.match(/Reference code: <span class="mono">(SU-[A-Z0-9]{6})<\/span>/) || [])[1];
+  check('signup reference code present', Boolean(memberRef));
+
+  const loginCookies = jar();
+  res = await fetch(`${BASE}/signup/login`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ email: memberEmail, password: memberPassword })
+  });
+  loginCookies.absorb(res);
+  check('member logs in with email + password', res.status === 303 && (res.headers.get('location') || '') === '/account', res.headers.get('location') || '');
+
+  res = await fetch(`${BASE}/account`, { headers: { cookie: loginCookies.header() } });
+  check('email login reaches dashboard', res.status === 200 && (await res.text()).includes('Smoke Test Member'));
+
+  res = await fetch(`${BASE}/signup`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      name: 'Duplicate Email',
+      phone: '+66900000001',
+      email: memberEmail,
+      city: 'Bangkok',
+      country: 'TH',
+      password: memberPassword
+    })
+  });
+  check('duplicate email rejected', res.status === 303 && (res.headers.get('location') || '').includes('err=duplicate'));
+
+  res = await fetch(`${BASE}/signup/login`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ ref: memberRef || 'SU-NOPE00', password: memberPassword })
+  });
+  check('legacy signup-code login still works', res.status === 303 && (res.headers.get('location') || '') === '/account');
+
   /* ---------- auth ---------- */
   res = await fetch(`${BASE}/admin`, { redirect: 'manual', headers: { cookie: cookies.header() } });
   check('anonymous /admin redirects', res.status === 303 && (res.headers.get('location') || '').includes('/admin/login'));
