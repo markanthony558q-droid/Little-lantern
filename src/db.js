@@ -256,6 +256,34 @@ CREATE INDEX IF NOT EXISTS idx_signups_status ON signups(status);
 CREATE INDEX IF NOT EXISTS idx_signups_ref ON signups(ref);
 `); } catch {}
   try {
+    const colsS = (table) => new Set(d.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+    const addS = (table, col, def) => { if (!colsS(table).has(col)) d.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`); };
+    addS('signups','gift_path','TEXT');
+    addS('signups','gift_note','TEXT');
+    addS('signups','approved_at','TEXT');
+    addS('signups','password_salt','TEXT');
+    addS('signups','password_hash','TEXT');
+    addS('signups','id_type','TEXT');
+    addS('signups','id_value','TEXT');
+    addS('signups','ref_code','TEXT');
+    addS('signups','delivery_date','TEXT');
+    addS('signups','delivery_location','TEXT');
+    addS('signups','delivery_note','TEXT');
+    addS('signups','admin_progress','TEXT');
+    addS('signups','tracking_number','TEXT');
+    addS('signups','tracking_carrier','TEXT');
+    addS('signups','tracking_status','TEXT');
+    addS('signups','tracking_link','TEXT');
+    addS('signups','tracking_note','TEXT');
+    addS('signups','tracking_eta','TEXT');
+    addS('signups','cargo_type','TEXT');
+    addS('signups','shipment_weight','TEXT');
+    addS('signups','destination','TEXT');
+    addS('signups','charges','TEXT');
+    addS('signups','payment_status','TEXT');
+    addS('signups','invoice_note','TEXT');
+  } catch {}
+  try {
     const row = d.prepare("SELECT value FROM settings WHERE key='signups_open'").get();
     if (!row) d.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES ('signups_open','1')").run();
   } catch {}
