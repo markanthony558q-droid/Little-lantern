@@ -326,13 +326,22 @@ ${flash(ctx.query)}
         <p><strong>People brought:</strong> ${esc(row.referral_type === 'marketer' ? '-' : String((db.prepare("SELECT COUNT(*) AS c FROM signups WHERE UPPER(ref_code)=UPPER(?)").get(row.ref)||{c:0}).c || 0))}</p>
       </div>
       <div class="panel">
-        <h2>Temporary password</h2>
-        <p class="muted">If a user forgot their password, generate a temporary one and share it with them.</p>
-        ${ctx.query.temp ? '<p><strong>Temporary password (showing once):</strong> <span class="mono">'+esc(ctx.query.temp)+'</span></p>' : ''}
+        <h2>Member password (admin reset)</h2>
+        <p class="muted">If a user forgot their password, set a temporary password after confirming their identity. Passwords are never shown or stored in readable form.</p>
+        ${ctx.query.temp ? '<p><strong>Temporary password (show this once, then share it privately):</strong> <span class="mono">'+esc(ctx.query.temp)+'</span></p>' : ''}
+        ${ctx.query.pwset ? '<p><strong>Password updated.</strong> The member can now log in with the password you set. The old session was logged out.</p>' : ''}
+        ${ctx.query.err ? '<p class="notice notice-error"><strong>'+esc(ctx.query.err)+'</strong></p>' : ''}
+        ${canManageMarketers(session) ? `
+        <form method="post" action="/admin/signups/${row.id}/set-password" style="margin-bottom:12px;">
+          <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
+          <label for="new_password">Set a specific temporary password</label>
+          <input id="new_password" name="new_password" type="text" minlength="6" maxlength="100" placeholder="Type a temporary password" required>
+          <div class="form-actions"><button class="btn btn-sm" type="submit">Set password</button></div>
+        </form>
         <form method="post" action="/admin/signups/${row.id}/temp-password">
           <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
-          <button class="btn btn-sm" type="submit">Generate temporary password</button>
-        </form>
+          <button class="btn btn-sm btn-outline" type="submit">Generate random temporary password</button>
+        </form>` : '<p class="muted">Admin access required to reset passwords.</p>'}
       </div>
       <div class="panel">
         <h2>Update status / delivery</h2>
@@ -412,6 +421,7 @@ ${flash(ctx.query)}
 
   router.post('/admin/signups/:id/temp-password', async (ctx) => {
     const session = await requireStaff(ctx); if (!session) return;
+    if (!canManageMarketers(session)) return redirect(ctx.res, '/admin/signups?err=Admin+access+required');
     const form = parseForm(await readBody(ctx.req, 16*1024));
     if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/signups?err=CSRF+check+failed');
     const id = Number(ctx.params.id);
@@ -419,8 +429,25 @@ ${flash(ctx.query)}
     if(!row) return redirect(ctx.res, '/admin/signups?err=Not+found');
     const temp = 'LL' + Math.random().toString(36).slice(2,8).toUpperCase() + '!';
     const pw = auth.hashPassword(temp);
-    db.prepare('UPDATE signups SET password_salt=?, password_hash=?, updated_at=? WHERE id=?').run(pw.salt, pw.hash, now(), id);
+    db.prepare('UPDATE signups SET password_salt=?, password_hash=?, session_version=COALESCE(session_version,0)+1, updated_at=? WHERE id=?').run(pw.salt, pw.hash, now(), id);
+    audit({ staffId: session.staff_id, action: 'signup.password_reset_generated', entity: 'signup', entityId: id, detail: row.ref, ip: ctx.ip });
     redirect(ctx.res, '/admin/signups/'+id+'?temp=' + encodeURIComponent(temp));
+  });
+
+  router.post('/admin/signups/:id/set-password', async (ctx) => {
+    const session = await requireStaff(ctx); if (!session) return;
+    if (!canManageMarketers(session)) return redirect(ctx.res, '/admin/signups?err=Admin+access+required');
+    const form = parseForm(await readBody(ctx.req, 16*1024));
+    if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/signups?err=CSRF+check+failed');
+    const id = Number(ctx.params.id);
+    const row = db.prepare('SELECT * FROM signups WHERE id=?').get(id);
+    if(!row) return redirect(ctx.res, '/admin/signups?err=Not+found');
+    const newPass = String(form.new_password || '');
+    if (newPass.length < 6) return redirect(ctx.res, '/admin/signups/'+id+'?err=Password+must+be+at+least+6+characters');
+    const pw = auth.hashPassword(newPass);
+    db.prepare('UPDATE signups SET password_salt=?, password_hash=?, session_version=COALESCE(session_version,0)+1, updated_at=? WHERE id=?').run(pw.salt, pw.hash, now(), id);
+    audit({ staffId: session.staff_id, action: 'signup.password_set_by_admin', entity: 'signup', entityId: id, detail: row.ref, ip: ctx.ip });
+    redirect(ctx.res, '/admin/signups/'+id+'?pwset=1');
   });
 
   router.post('/admin/signups/:id/gift', async (ctx) => {
