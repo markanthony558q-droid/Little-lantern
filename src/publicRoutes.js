@@ -615,6 +615,7 @@ function register(router) {
     </form>
   </div>
   <p class="muted">Use the signup code you received and the password you created.</p>
+  <p class="muted">If you were logged out unexpectedly, the free server may have restarted. Just log in again and refresh the page.</p>
   <p class="muted">If you have any problem retrieving your details, kindly contact our customer support.</p>
   <p><a class="btn btn-sm" href="/support">Contact customer support</a></p>
 </div></section>`;

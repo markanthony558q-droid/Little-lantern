@@ -137,6 +137,7 @@ function loginPage({ error = null, email = '' } = {}) {
       </div>
     </form>
     <p class="hint">Access is rate-limited. Every action is written to the audit log.</p>
+  <p class="hint">If you were logged out unexpectedly, the free server may have restarted. Just log in again and refresh.</p>
   </div>
 </div>
 </body>
