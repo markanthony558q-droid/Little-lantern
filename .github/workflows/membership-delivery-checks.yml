@@ -1,0 +1,82 @@
+name: Membership delivery checks
+
+on:
+  push:
+    branches:
+      - feature/membership-card-delivery-progress
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ADMIN_EMAIL: admin@littlelantern.local
+      ADMIN_PASSWORD: LL-CI-Test-Password-2026
+      PORT: 3137
+      DATA_DIR: ${{ runner.temp }}/little-lantern-test-data
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check JavaScript syntax
+        run: |
+          find src scripts -type f -name '*.js' -print0 | xargs -0 -n1 node --check
+
+      - name: Start application and run smoke tests
+        shell: bash
+        run: |
+          mkdir -p "$DATA_DIR"
+          node src/server.js > "$RUNNER_TEMP/little-lantern-server.log" 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          for attempt in {1..40}; do
+            if curl --fail --silent http://127.0.0.1:$PORT/healthz >/dev/null; then
+              break
+            fi
+            if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+              cat "$RUNNER_TEMP/little-lantern-server.log"
+              exit 1
+            fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:$PORT/healthz
+          node scripts/smoke-test.js http://127.0.0.1:$PORT
+
+      - name: Verify membership migrations and four delivery stages
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict');
+          const { db, now } = require('./src/db');
+
+          const columns = new Set(db.prepare('PRAGMA table_info(signups)').all().map((row) => row.name));
+          for (const name of [
+            'email_verified_at',
+            'email_verify_token_hash',
+            'email_verify_expires_at',
+            'email_verify_sent_at',
+            'membership_card_status',
+            'membership_card_note',
+            'approved_at'
+          ]) {
+            assert(columns.has(name), 'missing signups column: ' + name);
+          }
+
+          const ref = 'CI-' + Date.now();
+          db.prepare("INSERT INTO signups (ref, status, created_at, updated_at) VALUES (?, 'pending', ?, ?)").run(ref, now(), now());
+          const stages = ['signup', 'pending', 'in_route', 'delivered'];
+          for (const stage of stages) {
+            db.prepare('UPDATE signups SET membership_card_status=?, updated_at=? WHERE ref=?').run(stage, now(), ref);
+            const row = db.prepare('SELECT membership_card_status FROM signups WHERE ref=?').get(ref);
+            assert.equal(row.membership_card_status, stage);
+          }
+          db.prepare('DELETE FROM signups WHERE ref=?').run(ref);
+          console.log('Membership migration and all four card stages passed.');
+          NODE
