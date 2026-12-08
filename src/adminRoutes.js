@@ -415,20 +415,25 @@ ${flash(ctx.query)}
 
   router.post('/admin/signups/:id/gift', async (ctx) => {
     const session = await requireStaff(ctx); if (!session) return;
-    const parsed = await parseMultipart(ctx.req, 8 * 1024 * 1024);
-    const csrf = parsed.fields._csrf;
-    if (!csrfValid(session, { _csrf: csrf })) return redirect(ctx.res, '/admin/signups?err=CSRF+check+failed');
     const id = Number(ctx.params.id);
     const row = db.prepare('SELECT * FROM signups WHERE id=?').get(id);
     if(!row) return redirect(ctx.res, '/admin/signups?err=Not+found');
-    const file = parsed.files.file;
+
+    const contentType = ctx.req.headers['content-type'] || '';
+    const boundaryMatch = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(contentType);
+    if (!boundaryMatch) return redirect(ctx.res, '/admin/signups/'+id+'?err=Not+a+multipart+upload');
+    const buffer = await readBody(ctx.req, 8 * 1024 * 1024);
+    const { fields, files } = parseMultipart(buffer, boundaryMatch[1] || boundaryMatch[2]);
+
+    if (!csrfValid(session, { _csrf: fields._csrf })) return redirect(ctx.res, '/admin/signups?err=CSRF+check+failed');
+    const file = files.find((f) => f.field === 'file') || files[0];
     if(!file || !file.data || !file.data.length) return redirect(ctx.res, '/admin/signups/'+id+'?err=No+file');
     const ext = path.extname(file.filename||'').toLowerCase() || '.png';
     const allowed = new Set(['.png','.jpg','.jpeg','.webp','.gif','.pdf']);
     if(!allowed.has(ext)) return redirect(ctx.res, '/admin/signups/'+id+'?err=Bad+file');
     const safeName = row.ref.replace(/[^A-Za-z0-9-]/g,'') + '-gift-' + Date.now() + ext;
     fs.writeFileSync(path.join(GIFT_DIR, safeName), file.data);
-    db.prepare('UPDATE signups SET gift_path=?, gift_note=?, updated_at=? WHERE id=?').run(safeName, String(parsed.fields.gift_note||'').slice(0,200)||null, now(), id);
+    db.prepare('UPDATE signups SET gift_path=?, gift_note=?, updated_at=? WHERE id=?').run(safeName, String(fields.gift_note||'').slice(0,200)||null, now(), id);
     redirect(ctx.res, '/admin/signups/'+id+'?ok=Gift+uploaded');
   });
 
