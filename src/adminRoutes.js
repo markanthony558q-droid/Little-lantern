@@ -341,6 +341,13 @@ ${flash(ctx.query)}
           <textarea name="delivery_note" rows="3">${esc(row.delivery_note||'')}</textarea>
           <label>Progress label (optional)</label>
           <input name="admin_progress" type="text" value="${esc(row.admin_progress||'')}" placeholder="Beginner / Task collector / Professional">
+          <hr><h3>Membership card included in delivery package</h3>
+          <label>Membership card delivery stage</label>
+          <select name="membership_card_status">
+            ${[['signup','Signup'],['pending','Pending'],['in_route','In Route'],['delivered','Delivered']].map(([v,label])=>`<option value="${v}" ${(row.membership_card_status||'signup')===v?'selected':''}>${label}</option>`).join('')}
+          </select>
+          <label>Membership card update (shown to the member)</label>
+          <textarea name="membership_card_note" rows="2">${esc(row.membership_card_note||'')}</textarea>
           <hr><h3>Shipment / tracking (shown to customer)</h3>
           <label>Tracking number</label>
           <input name="tracking_number" type="text" value="${esc(row.tracking_number||'')}">
@@ -396,8 +403,9 @@ ${flash(ctx.query)}
     const row = db.prepare('SELECT * FROM signups WHERE id=?').get(id);
     let code = row && row.verify_code;
     if(status==='approved' && !code) code = String(Math.floor(100000+Math.random()*900000));
-    db.prepare('UPDATE signups SET status=?, verify_code=?, updated_at=?, approved_at=CASE WHEN ?="approved" THEN ? ELSE approved_at END, delivery_date=?, delivery_location=?, delivery_note=?, admin_progress=?, tracking_number=?, tracking_carrier=?, tracking_status=?, tracking_link=?, tracking_note=?, tracking_eta=?, cargo_type=?, shipment_weight=?, destination=?, charges=?, payment_status=?, invoice_note=? WHERE id=?')
-      .run(status, code||null, now(), status, now(), String(form.delivery_date||'').slice(0,40)||null, String(form.delivery_location||'').slice(0,200)||null, String(form.delivery_note||'').slice(0,1000)||null, String(form.admin_progress||'').slice(0,60)||null, String(form.tracking_number||'').slice(0,80)||null, String(form.tracking_carrier||'').slice(0,80)||null, String(form.tracking_status||'').slice(0,120)||null, String(form.tracking_link||'').slice(0,500)||null, String(form.tracking_note||'').slice(0,1000)||null, String(form.tracking_eta||'').slice(0,60)||null, String(form.cargo_type||'').slice(0,40)||null, String(form.shipment_weight||'').slice(0,60)||null, String(form.destination||'').slice(0,120)||null, String(form.charges||'').slice(0,60)||null, String(form.payment_status||'').slice(0,60)||null, String(form.invoice_note||'').slice(0,1000)||null, id);
+    const cardStatus = ['signup','pending','in_route','delivered'].includes(form.membership_card_status) ? form.membership_card_status : 'signup';
+    db.prepare("UPDATE signups SET status=?, verify_code=?, updated_at=?, membership_card_status=?, membership_card_note=?, approved_at=CASE WHEN ?='approved' THEN COALESCE(approved_at,?) WHEN ?='denied' THEN NULL ELSE approved_at END, delivery_date=?, delivery_location=?, delivery_note=?, admin_progress=?, tracking_number=?, tracking_carrier=?, tracking_status=?, tracking_link=?, tracking_note=?, tracking_eta=?, cargo_type=?, shipment_weight=?, destination=?, charges=?, payment_status=?, invoice_note=? WHERE id=?")
+      .run(status, code||null, now(), cardStatus, String(form.membership_card_note||'').slice(0,500)||null, status, now(), status, String(form.delivery_date||'').slice(0,40)||null, String(form.delivery_location||'').slice(0,200)||null, String(form.delivery_note||'').slice(0,1000)||null, String(form.admin_progress||'').slice(0,60)||null, String(form.tracking_number||'').slice(0,80)||null, String(form.tracking_carrier||'').slice(0,80)||null, String(form.tracking_status||'').slice(0,120)||null, String(form.tracking_link||'').slice(0,500)||null, String(form.tracking_note||'').slice(0,1000)||null, String(form.tracking_eta||'').slice(0,60)||null, String(form.cargo_type||'').slice(0,40)||null, String(form.shipment_weight||'').slice(0,60)||null, String(form.destination||'').slice(0,120)||null, String(form.charges||'').slice(0,60)||null, String(form.payment_status||'').slice(0,60)||null, String(form.invoice_note||'').slice(0,1000)||null, id);
     redirect(ctx.res, '/admin/signups/'+id+'?ok=Saved');
   });
 
