@@ -286,6 +286,23 @@ function remainingToday() {
   return Math.max(0, DAILY_CAP - sentToday());
 }
 
+async function sendTransactional({ to, subject, html, text }) {
+  const recipient = String(to || '').trim().toLowerCase();
+  if (!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(recipient)) {
+    return { ok: false, error: 'invalid-address', to: recipient };
+  }
+  if (!configured()) return { ok: false, error: status().reason, skipped: true, to: recipient };
+  try {
+    const payload = { to: recipient, subject: String(subject || SITE).slice(0, 180), html: String(html || ''), text: String(text || ''), replyTo: REPLY_TO };
+    if (provider() === 'brevo') await sendBrevo(payload);
+    else await sendResend(payload);
+    return { ok: true, to: recipient, provider: provider() };
+  } catch (err) {
+    return { ok: false, error: String(err.message || err).slice(0, 400), to: recipient };
+  }
+}
+
+/** Send a one-time transactional message without pretending it is a marketing email. */
 module.exports = {
   enabled,
   configured,
@@ -297,6 +314,7 @@ module.exports = {
   fill,
   render,
   sendOne,
+  sendTransactional,
   sentToday,
   remainingToday,
   DAILY_CAP
