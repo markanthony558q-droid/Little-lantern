@@ -106,6 +106,25 @@ require('./adminRoutes').register(router);
 
 router.get('/healthz', (ctx) => sendJson(ctx.res, 200, { ok: true, at: now() }));
 
+// Encrypted backup for the free GitHub Actions copy. No personal data in clear.
+router.get('/backup/encrypted', (ctx) => {
+  if (process.env.BACKUP_PUBLIC === '0') return sendJson(ctx.res, 404, { ok: false });
+  const backup = require('./backup');
+  if (!backup.hasData()) return sendJson(ctx.res, 503, { ok: false, reason: 'no-data-yet' });
+  let buf;
+  try {
+    buf = backup.encryptedBackupBuffer();
+  } catch (err) {
+    return sendJson(ctx.res, 500, { ok: false, reason: 'no-key' });
+  }
+  ctx.res.writeHead(200, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Content-Length': String(buf.length)
+  });
+  ctx.res.end(buf);
+});
+
 /* ------------------------------------------------------------------ *
  * WhatsApp Cloud API webhook (optional — only used if you connect a
  * Meta app; the site works without it)

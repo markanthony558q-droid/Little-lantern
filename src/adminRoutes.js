@@ -1946,7 +1946,8 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
           <div class="form-actions"><button class="btn btn-sm" type="submit">Send backup to Telegram now</button></div>
         </form>
         <p class="muted">The bot also sends a data backup on the configured schedule and an uploads ZIP once a day Monday to Saturday. Forward any backup file or ZIP back to the bot to restore it automatically.</p>
-        <p class="muted">GitHub auto-restore: ${(() => { const b = require('./backup'); return b.githubEnabled() ? '&#9989; ready (' + esc(b.githubConfig().repo) + ')' : 'not set yet'; })()}</p>
+        <p class="muted">Offsite copy: encrypted, every 15 minutes, into the <b>backups</b> branch of the GitHub repo (free, automatic). Auto-restore reads it after a wipe.</p>
+        <p class="muted">Direct push from the site: ${(() => { const b = require('./backup'); return b.githubEnabled() ? '&#9989; enabled (' + esc(b.githubConfig().repo) + ')' : 'optional - add BACKUP_GH_TOKEN in Render to also push straight away'; })()}</p>
         <form method="post" action="/admin/backup/github">
           <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
           <div class="form-actions"><button class="btn btn-sm" type="submit">Save backup to GitHub now</button></div>

@@ -147,24 +147,27 @@ function githubConfig() {
   return {
     token: process.env.BACKUP_GH_TOKEN || '',
     repo: process.env.BACKUP_GH_REPO || 'markanthony558q-droid/Little-lantern',
-    path: process.env.BACKUP_GH_PATH || 'backups/latest.enc.json',
-    branch: process.env.BACKUP_GH_BRANCH || 'main'
+    path: process.env.BACKUP_GH_PATH || 'latest.enc.json',
+    branch: process.env.BACKUP_GH_BRANCH || 'backups'
   };
 }
 
 function githubEnabled() {
-  return Boolean(process.env.BACKUP_GH_TOKEN && process.env.BACKUP_KEY);
+  return Boolean(process.env.BACKUP_GH_TOKEN && (process.env.BACKUP_KEY || process.env.TELEGRAM_BOT_TOKEN));
 }
 
 function backupKey() {
-  const secret = process.env.BACKUP_KEY;
+  // BACKUP_KEY is preferred. If it is missing, derive one from the Telegram bot
+  // token so the encrypted GitHub copy still works with one less setting.
+  // Note: rotating the bot token makes older encrypted backups unreadable.
+  const secret = process.env.BACKUP_KEY || process.env.TELEGRAM_BOT_TOKEN;
   if (!secret) return null;
   return crypto.createHash('sha256').update(String(secret)).digest();
 }
 
 function encryptBuffer(buf) {
   const key = backupKey();
-  if (!key) throw new Error('BACKUP_KEY is not set');
+  if (!key) throw new Error('No backup encryption key (set BACKUP_KEY or TELEGRAM_BOT_TOKEN)');
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
   const data = Buffer.concat([cipher.update(buf), cipher.final()]);
@@ -176,7 +179,7 @@ function encryptBuffer(buf) {
 
 function decryptBuffer(buf) {
   const key = backupKey();
-  if (!key) throw new Error('BACKUP_KEY is not set');
+  if (!key) throw new Error('No backup encryption key (set BACKUP_KEY or TELEGRAM_BOT_TOKEN)');
   const envelope = JSON.parse(buf.toString('utf8'));
   if (!envelope || !envelope.data || !envelope.iv) throw new Error('Not an encrypted backup file');
   const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(envelope.iv, 'base64'));
@@ -195,6 +198,22 @@ function apiPath(cfg) {
   return cfg.path.split('/').map(encodeURIComponent).join('/');
 }
 
+async function ensureBranch(cfg) {
+  const refUrl = 'https://api.github.com/repos/' + cfg.repo + '/git/ref/heads/' + encodeURIComponent(cfg.branch);
+  const existing = await fetch(refUrl, { headers: githubHeaders(cfg) });
+  if (existing.ok) return;
+  if (existing.status !== 404) throw new Error('GitHub branch check failed: ' + existing.status);
+  const base = await fetch('https://api.github.com/repos/' + cfg.repo + '/git/ref/heads/' + encodeURIComponent(process.env.BACKUP_GH_BASE || 'main'), { headers: githubHeaders(cfg) });
+  if (!base.ok) throw new Error('GitHub base branch missing: ' + base.status);
+  const baseData = await base.json();
+  const created = await fetch('https://api.github.com/repos/' + cfg.repo + '/git/refs', {
+    method: 'POST',
+    headers: githubHeaders(cfg, { 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ ref: 'refs/heads/' + cfg.branch, sha: baseData.object.sha })
+  });
+  if (!created.ok && created.status !== 422) throw new Error('GitHub branch create failed: ' + created.status);
+}
+
 async function githubRead(cfg) {
   if (!cfg.token) return null;
   const res = await fetch('https://api.github.com/repos/' + cfg.repo + '/contents/' + apiPath(cfg) + '?ref=' + encodeURIComponent(cfg.branch), {
@@ -209,10 +228,11 @@ async function githubRead(cfg) {
 async function pushBackupToGitHub(reason = 'Automatic') {
   const cfg = githubConfig();
   if (!cfg.token) return { ok: false, reason: 'no-token' };
-  if (!process.env.BACKUP_KEY) return { ok: false, reason: 'no-key' };
+  if (!backupKey()) return { ok: false, reason: 'no-key' };
   if (githubBusy) return { ok: false, reason: 'busy' };
   githubBusy = true;
   try {
+    await ensureBranch(cfg);
     const plain = canonicalBackup();
     const existing = await githubRead(cfg);
     if (existing && existing.content) {
@@ -294,6 +314,22 @@ function autoBackupTick(reason = '30-second auto') {
   }
 }
 
+function hasData() {
+  try {
+    const row = db
+      .prepare("SELECT (SELECT COUNT(*) FROM signups) + (SELECT COUNT(*) FROM claims) + (SELECT COUNT(*) FROM marketers) AS c")
+      .get();
+    return Boolean(row && row.c > 0);
+  } catch {
+    return false;
+  }
+}
+
+/** Encrypted backup bytes, safe to serve over a public link. */
+function encryptedBackupBuffer() {
+  return encryptBuffer(backupBuffer());
+}
+
 function stamp() {
   return new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
 }
@@ -361,6 +397,8 @@ function restoreLocalSnapshot() {
 
 module.exports = {
   autoBackupTick,
+  encryptedBackupBuffer,
+  hasData,
   githubConfig,
   githubEnabled,
   pushBackupToGitHub,

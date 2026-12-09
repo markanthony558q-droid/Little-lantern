@@ -1,0 +1,57 @@
+name: Offsite backup (encrypted)
+
+# Saves an encrypted copy of the Little Lantern database into this repo,
+# on the "backups" branch only (never main, so Render does not redeploy).
+# The site restores from this branch by itself after a wipe.
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: offsite-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch encrypted backup
+        run: |
+          set -u
+          mkdir -p out
+          url="https://little-lantern-h0fs.onrender.com/backup/encrypted"
+          code="000"
+          for i in 1 2 3; do
+            code=$(curl -sS -m 90 -o out/latest.enc.json -w '%{http_code}' "$url" || true)
+            echo "attempt $i -> HTTP $code"
+            if [ "$code" = "200" ]; then break; fi
+            sleep 25
+          done
+          if [ "$code" != "200" ]; then
+            echo "No backup available yet (HTTP $code). Nothing saved."
+            rm -f out/latest.enc.json
+            exit 0
+          fi
+          node -e "const b=require('./out/latest.enc.json'); if(!b||!b.data||!b.iv||!b.tag){ console.error('not an encrypted backup'); process.exit(1);} "
+          rm -f out/.gitignore
+
+      - name: Save to backups branch
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ ! -s out/latest.enc.json ]; then echo "nothing to save"; exit 0; fi
+          cd out
+          git init -q
+          git checkout -q -b backups
+          git config user.name "little-lantern-backup-bot"
+          git config user.email "backup@users.noreply.github.com"
+          git add latest.enc.json
+          git commit -q -m "Backup $(date -u +%Y-%m-%dT%H:%M:%SZ)" || { echo "no change"; exit 0; }
+          git push -q -f "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git" backups
+          echo "backup saved to the backups branch"
