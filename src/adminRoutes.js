@@ -1836,26 +1836,42 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
     ctx.res.end(backup.backupBuffer());
   });
 
+  router.get('/admin/backup/uploads', async (ctx) => {
+    const session = await requireStaff(ctx); if (!session) return;
+    const backup = require('./backup');
+    let zip = null;
+    try { zip = backup.uploadsZipBuffer(); } catch (err) { return redirect(ctx.res, '/admin/settings?err=Could+not+build+files+ZIP'); }
+    if (!zip) return redirect(ctx.res, '/admin/settings?err=No+uploaded+files+yet');
+    ctx.res.writeHead(200, {
+      'Content-Type': 'application/zip',
+      'Content-Disposition': 'attachment; filename="little-lantern-files.zip"',
+      'Cache-Control': 'no-store',
+      'Content-Length': String(zip.length)
+    });
+    ctx.res.end(zip);
+  });
+
+  router.post('/admin/backup/telegram', async (ctx) => {
+    const session = await requireStaff(ctx); if (!session) return;
+    const form = parseForm(await readBody(ctx.req, 1024 * 1024));
+    if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/settings?err=CSRF+check+failed');
+    const telegram = require('./telegram');
+    if (!telegram.isConfigured()) return redirect(ctx.res, '/admin/settings?err=Telegram+is+not+configured');
+    const backup = require('./backup');
+    backup.sendTelegramBackup('From Admin');
+    const files = backup.sendTelegramUploads('From Admin');
+    audit({ staffId: session.staff_id, action: 'backup.telegram', entity: 'backup', detail: 'files=' + (files.ok ? 'sent' : files.reason), ip: ctx.ip });
+    redirect(ctx.res, '/admin/settings?saved=Backup+sent+to+Telegram');
+  });
+
   router.post('/admin/restore', async (ctx) => {
     const session = await requireStaff(ctx); if (!session) return;
     const form = parseForm(await readBody(ctx.req, 5 * 1024 * 1024));
     if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/settings?err=CSRF+check+failed');
     let data;
     try { data = JSON.parse(String(form.backup_json||'')); } catch { return redirect(ctx.res, '/admin/settings?err=Invalid+backup+JSON'); }
-    const tables = ['settings','marketers','signups','claims','support_messages'];
     let restored = 0;
-    for (const t of tables) {
-      const rows = Array.isArray(data[t]) ? data[t] : [];
-      for (const row of rows) {
-        try {
-          const cols = Object.keys(row);
-          if (!cols.length) continue;
-          const placeholders = cols.map(()=>'?').join(',');
-          db.prepare(`INSERT OR REPLACE INTO ${t} (${cols.join(',')}) VALUES (${placeholders})`).run(...cols.map(c=>row[c]));
-          restored++;
-        } catch {}
-      }
-    }
+    try { restored = require('./backup').restoreFromJson(data); } catch { return redirect(ctx.res, '/admin/settings?err=Invalid+backup+JSON'); }
     audit({ staffId: session.staff_id, action: 'restore', entity: 'backup', detail: 'rows='+restored, ip: ctx.ip });
     redirect(ctx.res, '/admin/settings?saved=Restored+' + restored + '+rows');
   });
@@ -1912,7 +1928,13 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
       <div class="panel" style="margin-top:16px;">
         <h2>Backup / restore (free safety)</h2>
         <p class="muted">Render free storage can reset on redeploy/restart. Download a backup regularly. If data resets, restore it here.</p>
-        <p><a class="btn btn-sm" href="/admin/backup">Download backup JSON</a></p>
+        <p class="muted" style="margin-bottom:6px;">Data backup (signups, marketers, claims, settings, messages):</p>
+        <p><a class="btn btn-sm" href="/admin/backup">Download backup JSON</a> <a class="btn btn-sm" href="/admin/backup/uploads">Download uploads ZIP</a></p>
+        <form method="post" action="/admin/backup/telegram">
+          <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
+          <div class="form-actions"><button class="btn btn-sm" type="submit">Send backup to Telegram now</button></div>
+        </form>
+        <p class="muted">The bot also sends a data backup every 6 hours and an uploads ZIP once a day Monday to Saturday. Forward any backup file or ZIP back to the bot to restore it automatically.</p>
         <form method="post" action="/admin/restore">
           <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
           <label>Paste backup JSON to restore</label>

@@ -56,7 +56,7 @@ async function sendDocument(buffer, filename, caption = '', options = {}) {
   if (!TOKEN) throw new Error('TELEGRAM_BOT_TOKEN is not set');
   const form = new FormData();
   form.append('chat_id', String(options.chatId || CHAT_ID));
-  form.append('document', new Blob([buffer], { type: 'application/json' }), filename);
+  form.append('document', new Blob([buffer], { type: options.mime || 'application/json' }), filename);
   if (caption) form.append('caption', caption.slice(0, 1024));
   const res = await fetch(`https://api.telegram.org/bot${TOKEN}/sendDocument`, {
     method: 'POST',
@@ -125,6 +125,8 @@ async function registerCommands() {
       {command:'temppass', description:'Generate temp password (SU-XXXXXX)'},
       {command:'setpass', description:'Set password (SU-XXXXXX newpass)'},
       {command:'backup', description:'Send backup JSON file now'},
+      {command:'backupzip', description:'Send uploaded files ZIP now'},
+      {command:'restore', description:'Restore the latest backup now'},
       {command:'claims', description:'Latest claims'},
       {command:'claim', description:'One claim (LL-XXXXXX)'},
       {command:'gift', description:'Attach gift to claim'}

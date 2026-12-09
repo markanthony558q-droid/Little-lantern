@@ -173,33 +173,34 @@ async function handleUpdate(update) {
       const [command, ...rest] = text.split(/\s+/);
       const arg = rest.join(' ').trim();
 
-      // Auto-restore: if admin sends/forwards a backup JSON file, restore it.
+      // Auto-restore: forward a backup JSON (or the uploaded files ZIP) to the bot.
       if (message.document && !String(command || '').toLowerCase().startsWith('/gift')) {
         const fname = String(message.document.file_name || '').toLowerCase();
-        if (fname.endsWith('.json') && fname.includes('backup')) {
+        const isJson = fname.endsWith('.json');
+        const isZip = fname.endsWith('.zip');
+        if (isJson || isZip) {
           try {
+            const backup = require('./backup');
             const remotePath = await telegram.getFilePath(message.document.file_id);
             const buffer = await telegram.downloadFile(remotePath);
-            const data = JSON.parse(buffer.toString('utf8'));
-            const tables = ['settings','marketers','signups','claims','support_messages'];
-            let restored = 0;
-            for (const t of tables) {
-              const rows = Array.isArray(data[t]) ? data[t] : [];
-              for (const row of rows) {
-                try {
-                  const cols = Object.keys(row);
-                  if (!cols.length) continue;
-                  const placeholders = cols.map(()=>'?').join(',');
-                  db.prepare(`INSERT OR REPLACE INTO ${t} (${cols.join(',')}) VALUES (${placeholders})`).run(...cols.map(c=>row[c]));
-                  restored++;
-                } catch {}
-              }
+            let text;
+            if (isZip) {
+              const files = backup.restoreUploadsZip(buffer);
+              audit({ action: 'restore.telegram', entity: 'uploads', detail: 'files=' + files, ip: 'telegram' });
+              text = files
+                ? '\u2705 Uploaded files restored from Telegram ZIP (<b>' + files + '</b> files).'
+                : '\u26a0\ufe0f That ZIP did not contain any upload files (png/jpg/gif/webp/svg/pdf).';
+            } else {
+              const data = JSON.parse(buffer.toString('utf8'));
+              const restored = backup.restoreFromJson(data);
+              backup.writeSnapshot();
+              audit({ action: 'restore.telegram', entity: 'backup', detail: 'rows=' + restored, ip: 'telegram' });
+              text = '\u2705 Backup restored from Telegram file (<b>' + restored + '</b> rows). Check Admin \u2192 Signups / Marketers.';
             }
-            audit({ action: 'restore.telegram', entity: 'backup', detail: 'rows='+restored, ip: 'telegram' });
-            await telegram.sendMessage('✅ Backup restored from Telegram file (<b>' + telegram.escapeHtml(String(restored)) + '</b> rows).', { chatId });
-            return { ok: true, restored };
+            await telegram.sendMessage(text, { chatId });
+            return { ok: true };
           } catch (err) {
-            await telegram.sendMessage('⚠️ Could not restore that backup file: ' + telegram.escapeHtml(err.message || 'unknown error'), { chatId });
+            await telegram.sendMessage('\u26a0\ufe0f Could not restore that file: ' + telegram.escapeHtml(err.message || 'unknown error'), { chatId });
             return { ok: false, reason: err.message };
           }
         }
@@ -209,7 +210,7 @@ async function handleUpdate(update) {
         const openRow = db.prepare("SELECT value FROM settings WHERE key='signups_open'").get();
         const open = !openRow || openRow.value !== '0';
         await telegram.sendMessage(
-          '<b>Little Lantern Gifting Cargo admin bot</b>\n\nSignups: ' + (open ? '✅ OPEN' : '⛔ CLOSED') + '\n\nTap an action, or use commands:\n/menu /open /close /pending /approved /waiting /delivered\n/approve SU-XXXXXX /deny SU-XXXXXX /deliver SU-XXXXXX\n/temppass SU-XXXXXX (generate temp password)\n/setpass SU-XXXXXX newpassword (set password)\n/backup (send backup JSON file)',
+          '<b>Little Lantern Gifting Cargo admin bot</b>\n\nSignups: ' + (open ? '✅ OPEN' : '⛔ CLOSED') + '\n\nTap an action, or use commands:\n/menu /open /close /pending /approved /waiting /delivered\n/approve SU-XXXXXX /deny SU-XXXXXX /deliver SU-XXXXXX\n/temppass SU-XXXXXX (generate temp password)\n/setpass SU-XXXXXX newpassword (set password)\n/backup (send backup JSON file)\n/backupzip (send uploaded files ZIP)\n/restore (restore latest backup)',
           {
             chatId,
             replyMarkup: {
@@ -219,6 +220,7 @@ async function handleUpdate(update) {
                 [{ text: '⏳ Waiting', callback_data: 'signup:waiting' }, { text: '📦 Delivered', callback_data: 'signup:delivered' }],
                 [{ text: '📊 Status', callback_data: 'admin:status' }, { text: '🎁 Claims', callback_data: 'admin:claims' }],
                 [{ text: '💾 Backup now', callback_data: 'admin:backup' }, { text: '🔐 Temp password help', callback_data: 'admin:temppass' }],
+                [{ text: '\u267B\uFE0F Restore backup', callback_data: 'admin:restore' }, { text: '\u{1F5BC} Files ZIP', callback_data: 'admin:backupzip' }],
                 [{ text: '✖ Cancel / Minimise', callback_data: 'admin:cancel' }]
               ]
             }
@@ -303,10 +305,36 @@ async function handleUpdate(update) {
 
       if (command === '/backup') {
         const backup = require('./backup');
+        backup.writeSnapshot();
         const buf = backup.backupBuffer();
         const stamp = new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
-        await telegram.sendDocument(buf, `little-lantern-backup-${stamp}.json`, 'Little Lantern backup. Restore in Admin → Settings → Restore backup.', { chatId });
+        await telegram.sendDocument(buf, `little-lantern-backup-${stamp}.json`, 'Little Lantern backup. Restore in Admin \u2192 Settings, or forward this file back to the bot.', { chatId, mime: 'application/json' });
         return { ok: true };
+      }
+
+      if (command === '/backupzip') {
+        const backup = require('./backup');
+        const result = backup.sendTelegramUploads('On request');
+        if (!result.ok && result.reason === 'no-files') {
+          await telegram.sendMessage('No uploaded files yet, so there is no files ZIP to send.', { chatId });
+        }
+        return { ok: true };
+      }
+
+      if (command === '/restore') {
+        const backup = require('./backup');
+        try {
+          const restored = backup.restoreLocalSnapshot();
+          if (!restored) {
+            await telegram.sendMessage('No backup is stored on this server (Render free storage may have wiped it).\n\n<b>Forward the latest little-lantern-backup-....json file to this chat</b> and I will restore it automatically.\n\nYou can also send the little-lantern-files-....zip to restore uploaded images.', { chatId });
+            return { ok: true, restored: 0 };
+          }
+          await telegram.sendMessage('\u267B\uFE0F Restored <b>' + restored + '</b> rows from the last backup stored on this server.', { chatId });
+          return { ok: true, restored };
+        } catch (err) {
+          await telegram.sendMessage('\u26A0\uFE0F Restore failed: ' + telegram.escapeHtml(err.message || 'unknown error'), { chatId });
+          return { ok: false, reason: err.message };
+        }
       }
 
       if (command === '/status') return await cmdStatus(chatId).then(() => ({ ok: true }));
@@ -343,10 +371,37 @@ async function handleUpdate(update) {
         if (action === 'backup') {
           await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Sending backup' });
           const backup = require('./backup');
+          backup.writeSnapshot();
           const buf = backup.backupBuffer();
           const stamp = new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
-          await telegram.sendDocument(buf, `little-lantern-backup-${stamp}.json`, 'Little Lantern backup. Restore in Admin → Settings → Restore backup.', { chatId });
+          await telegram.sendDocument(buf, `little-lantern-backup-${stamp}.json`, 'Little Lantern backup. Restore in Admin \u2192 Settings, or forward this file back to the bot.', { chatId, mime: 'application/json' });
           return { ok: true };
+        }
+        if (action === 'backupzip') {
+          await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Sending files ZIP' });
+          const backup = require('./backup');
+          const result = backup.sendTelegramUploads('On request');
+          if (!result.ok && result.reason === 'no-files') {
+            await telegram.sendMessage('No uploaded files yet, so there is no files ZIP to send.', { chatId });
+          }
+          return { ok: true };
+        }
+        if (action === 'restore') {
+          const backup = require('./backup');
+          let restored = 0;
+          try { restored = backup.restoreLocalSnapshot(); } catch (err) {
+            await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Restore failed', show_alert: true });
+            await telegram.sendMessage('\u26A0\uFE0F Restore failed: ' + telegram.escapeHtml(err.message || 'unknown error'), { chatId });
+            return { ok: false, reason: err.message };
+          }
+          if (!restored) {
+            await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'No backup on server' });
+            await telegram.sendMessage('No backup is stored on this server (Render free storage may have wiped it).\n\n<b>Forward the latest little-lantern-backup-....json file to this chat</b> and I will restore it automatically.\n\nYou can also send the little-lantern-files-....zip to restore uploaded images.', { chatId });
+            return { ok: true, restored: 0 };
+          }
+          await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Restored ' + restored + ' rows' });
+          await telegram.sendMessage('\u267B\uFE0F Restored <b>' + restored + '</b> rows from the last backup stored on this server.', { chatId });
+          return { ok: true, restored };
         }
       }
       if (parts[0] === 'signup') {

@@ -340,25 +340,82 @@ visitors.purgeOld();
 
 telegram.registerCommands().catch(()=>{});
 
-// Automatic Telegram backup (helps recover from Render free-tier resets).
+// Automatic Telegram backup + auto-restore (helps recover from Render free-tier resets).
 const backup = require('./backup');
 setTimeout(() => backup.sendTelegramBackup('Startup'), 30 * 1000).unref();
 setInterval(() => backup.sendTelegramBackup('Automatic 6-hour'), 6 * 60 * 60 * 1000).unref();
-setTimeout(() => {
-  if (!telegram.isConfigured()) return;
+
+// Uploaded files (images) ZIP: once a day, Monday to Saturday.
+function scheduleFilesBackup() {
+  const run = () => {
+    if (new Date().getDay() === 0) return; // Sunday skipped: first 6 days of the week
+    backup.sendTelegramUploads('Daily files');
+  };
+  const delay = Math.max(1000, (() => {
+    const next = new Date();
+    next.setHours(9, 0, 0, 0);
+    if (next.getTime() <= Date.now()) next.setDate(next.getDate() + 1);
+    return next.getTime() - Date.now();
+  })());
+  setTimeout(() => {
+    run();
+    setInterval(run, 24 * 60 * 60 * 1000).unref();
+  }, delay).unref();
+}
+scheduleFilesBackup();
+
+async function detectWipeAndAutoRestore() {
   try {
     const counts = {
       signups: db.prepare('SELECT COUNT(*) AS c FROM signups').get().c,
       claims: db.prepare('SELECT COUNT(*) AS c FROM claims').get().c,
       marketers: db.prepare('SELECT COUNT(*) AS c FROM marketers').get().c,
-      messages: db.prepare('SELECT COUNT(*) AS c FROM support_messages').get().c,
+      messages: db.prepare('SELECT COUNT(*) AS c FROM support_messages').get().c
     };
-    const empty = Object.values(counts).every((v) => !v);
-    if (empty) {
-      telegram.sendMessage('<b>⚠️ Little Lantern database looks empty</b>\n\nThis can happen after a Render free reset/wipe.\n\nTo restore automatically: <b>forward the latest backup JSON file to this bot</b> (the file sent by /backup). I will restore it.\n\nAfter restore, check Admin → Signups / Marketers.').catch(()=>{});
+    if (!Object.values(counts).every((v) => !v)) return;
+
+    let restored = 0;
+    let source = '';
+    try {
+      restored = backup.restoreLocalSnapshot();
+      if (restored) source = 'backup stored on this server';
+    } catch (err) {
+      console.error('[restore] local snapshot failed:', err.message);
     }
-  } catch {}
-}, 20 * 1000).unref();
+    if (!restored && process.env.BACKUP_RESTORE_URL) {
+      try {
+        const data = await backup.fetchRemoteBackup(process.env.BACKUP_RESTORE_URL);
+        restored = backup.restoreFromJson(data);
+        if (restored) source = 'BACKUP_RESTORE_URL';
+      } catch (err) {
+        console.error('[restore] remote backup failed:', err.message);
+      }
+    }
+
+    if (restored) {
+      console.log('[restore] auto-restored', restored, 'rows from', source);
+      backup.sendTelegramBackup('After auto-restore');
+      telegram.sendMessage('<b>\u267B\uFE0F Automatic restore complete</b>\n\nThe database was empty (Render free reset), so I uploaded <b>' + restored + '</b> rows back into the site from the ' + source + '.\n\nCheck Admin \u2192 Signups / Marketers.').catch(() => {});
+      return;
+    }
+
+    if (!telegram.isConfigured()) return;
+    await telegram.sendMessage(
+      '<b>\u26A0\uFE0F WARNING: Little Lantern database looks empty</b>\n\nSignups: 0 | Claims: 0 | Marketers: 0 | Messages: 0\n\nThis happens after a Render free reset/wipe.\n\n<b>To restore:</b> forward the latest <code>little-lantern-backup-....json</code> file to this chat. I will upload it back into the site automatically. If you have the <code>little-lantern-files-....zip</code>, forward that too to restore the uploaded images.\n\nNo backup was found on this server, so I cannot restore by myself.',
+      {
+        replyMarkup: {
+          inline_keyboard: [[
+            { text: '\u267B\uFE0F Try restore again', callback_data: 'admin:restore' },
+            { text: '\u{1F4BE} Backup now', callback_data: 'admin:backup' }
+          ]]
+        }
+      }
+    );
+  } catch (err) {
+    console.error('[restore] wipe check failed:', err.message);
+  }
+}
+setTimeout(detectWipeAndAutoRestore, Number(process.env.BACKUP_WIPE_CHECK_MS || 20000)).unref();
 
 const server = http.createServer((req, res) => {
   handle(req, res).catch((err) => {
