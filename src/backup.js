@@ -143,6 +143,17 @@ function restoreUploadsZip(buffer) {
 
 let githubBusy = false;
 
+let lastRestoreInfo = null;
+
+function noteRestore(info) {
+  lastRestoreInfo = Object.assign({ at: new Date().toISOString() }, info || {});
+  console.log('[restore] result:', JSON.stringify(lastRestoreInfo));
+}
+
+function getLastRestore() {
+  return lastRestoreInfo;
+}
+
 function githubConfig() {
   return {
     token: process.env.BACKUP_GH_TOKEN || '',
@@ -397,6 +408,8 @@ function restoreLocalSnapshot() {
 
 module.exports = {
   autoBackupTick,
+  noteRestore,
+  getLastRestore,
   encryptedBackupBuffer,
   hasData,
   githubConfig,

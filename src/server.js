@@ -430,12 +430,14 @@ async function detectWipeAndAutoRestore() {
     }
 
     if (restored) {
+      backup.noteRestore({ ok: true, rows: restored, source });
       console.log('[restore] auto-restored', restored, 'rows from', source);
       backup.sendTelegramBackup('After auto-restore');
       telegram.sendMessage('<b>\u267B\uFE0F Automatic restore complete</b>\n\nThe database was empty (Render free reset), so I uploaded <b>' + restored + '</b> rows back into the site from the ' + source + '.\n\nCheck Admin \u2192 Signups / Marketers.').catch(() => {});
       return;
     }
 
+    backup.noteRestore({ ok: false, reason: 'no backup available at startup' });
     if (!telegram.isConfigured()) return;
     await telegram.sendMessage(
       '<b>\u26A0\uFE0F WARNING: Little Lantern database looks empty</b>\n\nSignups: 0 | Claims: 0 | Marketers: 0 | Messages: 0\n\nThis happens after a Render free reset/wipe.\n\n<b>To restore:</b> forward the latest <code>little-lantern-backup-....json</code> file to this chat. I will upload it back into the site automatically. If you have the <code>little-lantern-files-....zip</code>, forward that too to restore the uploaded images.\n\nNo backup was found on this server, so I cannot restore by myself.',

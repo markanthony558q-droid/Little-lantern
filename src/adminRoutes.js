@@ -1869,6 +1869,22 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
     redirect(ctx.res, result.ok ? '/admin/settings?saved=GitHub+backup+saved' : '/admin/settings?err=GitHub+backup+failed');
   });
 
+  router.post('/admin/backup/github-restore', async (ctx) => {
+    const session = await requireStaff(ctx); if (!session) return;
+    const form = parseForm(await readBody(ctx.req, 1024 * 1024));
+    if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/settings?err=CSRF+check+failed');
+    const backup = require('./backup');
+    try {
+      const rows = await backup.restoreFromGitHub();
+      backup.noteRestore({ ok: true, rows, source: 'github', by: 'admin' });
+      audit({ staffId: session.staff_id, action: 'restore.github', entity: 'backup', detail: 'rows=' + rows, ip: ctx.ip });
+      redirect(ctx.res, '/admin/settings?saved=Restored+' + rows + '+rows+from+GitHub');
+    } catch (err) {
+      backup.noteRestore({ ok: false, reason: err.message, source: 'github', by: 'admin' });
+      redirect(ctx.res, '/admin/settings?err=' + encodeURIComponent('GitHub restore failed: ' + String(err.message || 'unknown').slice(0, 120)));
+    }
+  });
+
   router.post('/admin/backup/telegram', async (ctx) => {
     const session = await requireStaff(ctx); if (!session) return;
     const form = parseForm(await readBody(ctx.req, 1024 * 1024));
@@ -1954,6 +1970,11 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
         </form>
         <p class="muted">The bot also sends a data backup on the configured schedule and an uploads ZIP once a day Monday to Saturday. Forward any backup file or ZIP back to the bot to restore it automatically.</p>
         <p class="muted">Offsite copy: encrypted, every 15 minutes, into the <b>backups</b> branch of the GitHub repo (free, automatic). Auto-restore reads it after a wipe.</p>
+        <p class="muted">Last restore attempt: ${(() => { const b = require('./backup'); const r = b.getLastRestore(); return r ? esc(r.at + ' - ' + (r.ok ? 'OK, ' + r.rows + ' rows from ' + r.source : 'failed: ' + r.reason)) : 'none yet'; })()}</p>
+        <form method="post" action="/admin/backup/github-restore">
+          <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
+          <div class="form-actions"><button class="btn btn-sm" type="submit">Restore from GitHub now</button></div>
+        </form>
         <p class="muted">Direct push from the site: ${(() => { const b = require('./backup'); return b.githubEnabled() ? '&#9989; enabled (' + esc(b.githubConfig().repo) + ')' : 'optional - add BACKUP_GH_TOKEN in Render to also push straight away'; })()}</p>
         <form method="post" action="/admin/backup/github">
           <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
