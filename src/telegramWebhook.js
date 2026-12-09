@@ -228,12 +228,12 @@ async function handleUpdate(update) {
       }
 
       if (command === '/open') {
-        db.prepare("INSERT INTO settings(key,value) VALUES ('signups_open','1') ON CONFLICT(key) DO UPDATE SET value='1'").run();
+        db.prepare("INSERT INTO settings(key,value,updated_at) VALUES ('signups_open','1',?) ON CONFLICT(key) DO UPDATE SET value='1', updated_at=excluded.updated_at").run(now());
         await telegram.sendMessage('? Signups are now OPEN.', { chatId });
         return { ok: true };
       }
       if (command === '/close') {
-        db.prepare("INSERT INTO settings(key,value) VALUES ('signups_open','0') ON CONFLICT(key) DO UPDATE SET value='0'").run();
+        db.prepare("INSERT INTO settings(key,value,updated_at) VALUES ('signups_open','0',?) ON CONFLICT(key) DO UPDATE SET value='0', updated_at=excluded.updated_at").run(now());
         await telegram.sendMessage('? Signups are now CLOSED. New people cannot sign up.', { chatId });
         return { ok: true };
       }
@@ -354,13 +354,13 @@ async function handleUpdate(update) {
         const ref = String(parts[2] || '').trim().toUpperCase();
         if (action === 'cancel') { await minimize('Closed.'); return { ok: true }; }
         if (action === 'open') {
-          db.prepare("INSERT INTO settings(key,value) VALUES ('signups_open','1') ON CONFLICT(key) DO UPDATE SET value='1'").run();
+          db.prepare("INSERT INTO settings(key,value,updated_at) VALUES ('signups_open','1',?) ON CONFLICT(key) DO UPDATE SET value='1', updated_at=excluded.updated_at").run(now());
           await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Signups OPEN' });
           await minimize('✅ Signups are now OPEN.');
           return { ok: true };
         }
         if (action === 'close') {
-          db.prepare("INSERT INTO settings(key,value) VALUES ('signups_open','0') ON CONFLICT(key) DO UPDATE SET value='0'").run();
+          db.prepare("INSERT INTO settings(key,value,updated_at) VALUES ('signups_open','0',?) ON CONFLICT(key) DO UPDATE SET value='0', updated_at=excluded.updated_at").run(now());
           await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Signups CLOSED' });
           await minimize('⛔ Signups are now CLOSED.');
           return { ok: true };
