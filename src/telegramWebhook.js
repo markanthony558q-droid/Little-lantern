@@ -249,7 +249,7 @@ async function handleUpdate(update) {
         const pw = auth.hashPassword(temp);
         db.prepare('UPDATE signups SET password_salt=?, password_hash=?, session_version=COALESCE(session_version,0)+1, updated_at=? WHERE id=?').run(pw.salt, pw.hash, now(), row.id);
         audit({ action: 'signup.password_reset_generated_telegram', entity: 'signup', entityId: row.id, detail: row.ref, ip: 'telegram' });
-        await telegram.sendMessage('🔐 Temporary password set for <b>' + telegram.escapeHtml(row.ref) + '</b> (' + telegram.escapeHtml(maskName(row.name)) + ')\n\nTemporary password (share privately): <code>' + telegram.escapeHtml(temp) + '</code>\n\nThe member was logged out and must log in with this password. They can change it in their dashboard.', { chatId });
+        await telegram.sendMessage('🔐 Temporary password set for <b>' + telegram.escapeHtml(row.ref) + '</b> (' + telegram.escapeHtml(maskName(row.name)) + ')\n\nTemporary password (share privately): <code>' + telegram.escapeHtml(temp) + '</code>\n\nThe member was logged out. <b>Tell them to contact WhatsApp or LINE support to receive this temporary password</b>, then log in and change it in their dashboard.', { chatId });
         return { ok: true };
       }
 
@@ -265,7 +265,7 @@ async function handleUpdate(update) {
         const pw = auth.hashPassword(newPass);
         db.prepare('UPDATE signups SET password_salt=?, password_hash=?, session_version=COALESCE(session_version,0)+1, updated_at=? WHERE id=?').run(pw.salt, pw.hash, now(), row.id);
         audit({ action: 'signup.password_set_by_admin_telegram', entity: 'signup', entityId: row.id, detail: row.ref, ip: 'telegram' });
-        await telegram.sendMessage('🔐 Password updated for <b>' + telegram.escapeHtml(row.ref) + '</b> (' + telegram.escapeHtml(maskName(row.name)) + ')\n\nThe member was logged out and must log in with the password you set. They can change it in their dashboard.', { chatId });
+        await telegram.sendMessage('🔐 Password updated for <b>' + telegram.escapeHtml(row.ref) + '</b> (' + telegram.escapeHtml(maskName(row.name)) + ')\n\nThe member was logged out. <b>Tell them to contact WhatsApp or LINE support to receive the new password</b>, then log in and change it in their dashboard.', { chatId });
         return { ok: true };
       }
 

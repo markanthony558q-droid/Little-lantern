@@ -39,7 +39,10 @@ function readUserSession(ctx) {
   if (!row) return null;
   const expectedKey = row.password_hash ? String(row.password_hash).slice(0, 16) : String(row.phone || '');
   if (key !== expectedKey) return null;
-  if (ver !== Number(row.session_version || 0)) return null;
+  if (ver !== Number(row.session_version || 0)) {
+    ctx.sessionReset = true;
+    return null;
+  }
   return row;
 }
 
@@ -664,10 +667,17 @@ function register(router) {
 
   router.get('/signup/login', (ctx) => {
     const err = ctx.query.err === '1';
+    const reset = ctx.query.reset === '1';
+    const wa = (process.env.SUPPORT_WHATSAPP || db.prepare("SELECT value FROM settings WHERE key='support_whatsapp'").get()?.value || '').replace(/[^\d]/g,'');
+    const line = (process.env.SUPPORT_LINE || db.prepare("SELECT value FROM settings WHERE key='support_line'").get()?.value || '').trim();
+    const waHref = wa ? 'https://wa.me/' + wa : 'https://wa.me/447495771595';
+    const lineHref = line ? (line.startsWith('http') ? line : 'https://line.me/R/ti/p/' + encodeURIComponent(line.replace(/^@/,''))) : 'https://line.me/ti/p/UHhEqtecQJ';
     const body = `
 <section class="section"><div class="wrap">
   <h1>Log in to your dashboard</h1>
   <p class="lead">Use your email address and password.</p>
+  ${reset ? '<div class="notice notice-error"><strong>Password reset by admin.</strong><p>You have been logged out for security. <strong>Contact customer support on WhatsApp or LINE to get your temporary password</strong>, then log in and change your password in your dashboard.</p></div>' : ''}
+  <div class="notice"><strong>Password reset / forgot password?</strong><p>You must contact customer support to receive your temporary password or password reset help. After you get it, log in here and change your password in your dashboard.</p><p><a class="btn btn-sm" href="${esc(waHref)}" target="_blank" rel="noopener">Contact WhatsApp support</a> <a class="btn btn-sm btn-outline" href="${esc(lineHref)}" target="_blank" rel="noopener">Contact LINE support</a></p></div>
   ${err ? '<div class="notice notice-error"><strong>Email or password not correct.</strong> Please try again.</div>' : ''}
   <div class="panel">
     <form method="post" action="/signup/login">
@@ -711,7 +721,7 @@ function register(router) {
 
   router.get('/account', (ctx) => {
     const row = readUserSession(ctx);
-    if (!row) return redirect(ctx.res, '/signup/login');
+    if (!row) return redirect(ctx.res, ctx.sessionReset ? '/signup/login?reset=1' : '/signup/login');
     const statusLabel = {pending:'Pending review',waiting:'Waiting / in review',approved:'Approved',denied:'Not approved',delivered:'Delivered'}[row.status] || row.status;
     const statusClass = row.status==='approved' ? 'badge badge-ok' : (row.status==='waiting' ? 'badge badge-warn' : 'badge');
     const refCount = (db.prepare("SELECT COUNT(*) AS c FROM signups WHERE UPPER(ref_code)=UPPER(?)").get(row.ref) || {c:0}).c || 0;
@@ -856,7 +866,7 @@ function register(router) {
 
   router.post('/account/profile', async (ctx) => {
     const row = readUserSession(ctx);
-    if (!row) return redirect(ctx.res, '/signup/login');
+    if (!row) return redirect(ctx.res, ctx.sessionReset ? '/signup/login?reset=1' : '/signup/login');
     const form = parseForm(await readBody(ctx.req, 32*1024));
     const name = String(form.name||'').trim().slice(0,120);
     const phone = String(form.phone||'').trim().slice(0,60);
@@ -875,7 +885,7 @@ function register(router) {
 
   router.post('/account/password', async (ctx) => {
     const row = readUserSession(ctx);
-    if (!row) return redirect(ctx.res, '/signup/login');
+    if (!row) return redirect(ctx.res, ctx.sessionReset ? '/signup/login?reset=1' : '/signup/login');
     const form = parseForm(await readBody(ctx.req, 16*1024));
     const newPass = String(form.new_password||'');
     if (newPass.length < 6) return redirect(ctx.res, '/account?err=pass');
@@ -888,7 +898,7 @@ function register(router) {
 
   router.post('/account/id', async (ctx) => {
     const row = readUserSession(ctx);
-    if (!row) return redirect(ctx.res, '/signup/login');
+    if (!row) return redirect(ctx.res, ctx.sessionReset ? '/signup/login?reset=1' : '/signup/login');
     const form = parseForm(await readBody(ctx.req, 16*1024));
     const idType = String(form.id_type||'').trim().slice(0,60);
     const idValue = String(form.id_value||'').trim().slice(0,120);
@@ -898,7 +908,8 @@ function register(router) {
 
   router.get('/account/gift', (ctx) => {
     const row = readUserSession(ctx);
-    if (!row || !row.gift_path) return redirect(ctx.res, '/signup/login');
+    if (!row) return redirect(ctx.res, ctx.sessionReset ? '/signup/login?reset=1' : '/signup/login');
+    if (!row.gift_path) return redirect(ctx.res, '/account');
     const p = require('node:path');
     const fs = require('node:fs');
     const safe = p.basename(row.gift_path);

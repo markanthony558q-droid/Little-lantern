@@ -328,8 +328,8 @@ ${flash(ctx.query)}
       <div class="panel">
         <h2>Member password (admin reset)</h2>
         <p class="muted">If a user forgot their password, set a temporary password after confirming their identity. Passwords are never shown or stored in readable form.</p>
-        ${ctx.query.temp ? '<p><strong>Temporary password (show this once, then share it privately):</strong> <span class="mono">'+esc(ctx.query.temp)+'</span></p>' : ''}
-        ${ctx.query.pwset ? '<p><strong>Password updated.</strong> The member can now log in with the password you set. The old session was logged out.</p>' : ''}
+        ${ctx.query.temp ? '<p><strong>Temporary password (show this once, then share it privately):</strong> <span class="mono">'+esc(ctx.query.temp)+'</span></p><p><strong>Tell the member to contact WhatsApp or LINE support to receive this temporary password.</strong> They were logged out and must log in with it, then change it in their dashboard.</p>' : ''}
+        ${ctx.query.pwset ? '<p><strong>Password updated.</strong> The member was logged out. <strong>Tell them to contact WhatsApp or LINE support to receive the new password</strong>, then log in and change it in their dashboard.</p>' : ''}
         ${ctx.query.err ? '<p class="notice notice-error"><strong>'+esc(ctx.query.err)+'</strong></p>' : ''}
         ${canManageMarketers(session) ? `
         <form method="post" action="/admin/signups/${row.id}/set-password" style="margin-bottom:12px;">
