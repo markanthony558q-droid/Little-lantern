@@ -414,8 +414,15 @@ ${flash(ctx.query)}
     const row = db.prepare('SELECT * FROM signups WHERE id=?').get(id);
     let code = row && row.verify_code;
     if(status==='approved' && !code) code = String(Math.floor(100000+Math.random()*900000));
-    db.prepare('UPDATE signups SET status=?, verify_code=?, updated_at=?, approved_at=CASE WHEN ?="approved" THEN ? ELSE approved_at END, delivery_date=?, delivery_location=?, delivery_note=?, admin_progress=?, tracking_number=?, tracking_carrier=?, tracking_status=?, tracking_link=?, tracking_note=?, tracking_eta=?, cargo_type=?, shipment_weight=?, destination=?, charges=?, payment_status=?, invoice_note=? WHERE id=?')
-      .run(status, code||null, now(), status, now(), String(form.delivery_date||'').slice(0,40)||null, String(form.delivery_location||'').slice(0,200)||null, String(form.delivery_note||'').slice(0,1000)||null, String(form.admin_progress||'').slice(0,60)||null, String(form.tracking_number||'').slice(0,80)||null, String(form.tracking_carrier||'').slice(0,80)||null, String(form.tracking_status||'').slice(0,120)||null, String(form.tracking_link||'').slice(0,500)||null, String(form.tracking_note||'').slice(0,1000)||null, String(form.tracking_eta||'').slice(0,60)||null, String(form.cargo_type||'').slice(0,40)||null, String(form.shipment_weight||'').slice(0,60)||null, String(form.destination||'').slice(0,120)||null, String(form.charges||'').slice(0,60)||null, String(form.payment_status||'').slice(0,60)||null, String(form.invoice_note||'').slice(0,1000)||null, id);
+    const keep = (name, max) => Object.prototype.hasOwnProperty.call(form, name)
+      ? (String(form[name] || '').slice(0, max) || null)
+      : (row && row[name] != null ? row[name] : null);
+    db.prepare('UPDATE signups SET status=?, verify_code=?, updated_at=?, approved_at=CASE WHEN ?=\'approved\' THEN ? ELSE approved_at END, delivery_date=?, delivery_location=?, delivery_note=?, admin_progress=?, tracking_number=?, tracking_carrier=?, tracking_status=?, tracking_link=?, tracking_note=?, tracking_eta=?, cargo_type=?, shipment_weight=?, destination=?, charges=?, payment_status=?, invoice_note=? WHERE id=?')
+      .run(status, code||null, now(), status, now(),
+        keep('delivery_date',40), keep('delivery_location',200), keep('delivery_note',1000), keep('admin_progress',60),
+        keep('tracking_number',80), keep('tracking_carrier',80), keep('tracking_status',120), keep('tracking_link',500), keep('tracking_note',1000), keep('tracking_eta',60),
+        keep('cargo_type',40), keep('shipment_weight',60), keep('destination',120), keep('charges',60), keep('payment_status',60), keep('invoice_note',1000),
+        id);
     redirect(ctx.res, '/admin/signups/'+id+'?ok=Saved');
   });
 
