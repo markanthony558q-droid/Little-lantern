@@ -11,6 +11,7 @@ const fs = require('node:fs');
 
 const { db, GIFT_DIR, now, addEvent, audit } = require('./db');
 const telegram = require('./telegram');
+const auth = require('./auth');
 
 const BASE_URL = (process.env.BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
 const ALLOWED_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.pdf']);
@@ -176,16 +177,17 @@ async function handleUpdate(update) {
         const openRow = db.prepare("SELECT value FROM settings WHERE key='signups_open'").get();
         const open = !openRow || openRow.value !== '0';
         await telegram.sendMessage(
-          '<b>Little Lantern Gifting Cargo admin bot</b>\n\nSignups: ' + (open ? '? OPEN' : '? CLOSED') + '\n\nTap an action, or use commands:\n/menu /open /close /pending /approved /waiting /delivered\n/approve SU-XXXXXX /deny SU-XXXXXX /deliver SU-XXXXXX',
+          '<b>Little Lantern Gifting Cargo admin bot</b>\n\nSignups: ' + (open ? '✅ OPEN' : '⛔ CLOSED') + '\n\nTap an action, or use commands:\n/menu /open /close /pending /approved /waiting /delivered\n/approve SU-XXXXXX /deny SU-XXXXXX /deliver SU-XXXXXX\n/temppass SU-XXXXXX (generate temp password)\n/setpass SU-XXXXXX newpassword (set password)',
           {
             chatId,
             replyMarkup: {
               inline_keyboard: [
-                [{ text: '? Open signups', callback_data: 'signup:open' }, { text: '? Close signups', callback_data: 'signup:close' }],
-                [{ text: '?? Pending', callback_data: 'signup:list' }, { text: '? Approved', callback_data: 'signup:approved' }],
-                [{ text: '? Waiting', callback_data: 'signup:waiting' }, { text: '?? Delivered', callback_data: 'signup:delivered' }],
-                [{ text: '?? Status', callback_data: 'admin:status' }, { text: '?? Claims', callback_data: 'admin:claims' }],
-                [{ text: '? Cancel / Minimise', callback_data: 'admin:cancel' }]
+                [{ text: '✅ Open signups', callback_data: 'signup:open' }, { text: '⛔ Close signups', callback_data: 'signup:close' }],
+                [{ text: '📋 Pending', callback_data: 'signup:list' }, { text: '✅ Approved', callback_data: 'signup:approved' }],
+                [{ text: '⏳ Waiting', callback_data: 'signup:waiting' }, { text: '📦 Delivered', callback_data: 'signup:delivered' }],
+                [{ text: '📊 Status', callback_data: 'admin:status' }, { text: '🎁 Claims', callback_data: 'admin:claims' }],
+                [{ text: '🔐 Temp password help', callback_data: 'admin:temppass' }],
+                [{ text: '✖ Cancel / Minimise', callback_data: 'admin:cancel' }]
               ]
             }
           }
@@ -226,7 +228,7 @@ async function handleUpdate(update) {
         if (!row) { await telegram.sendMessage('Signup not found: ' + telegram.escapeHtml(ref), { chatId }); return { ok: true }; }
         const code = row.verify_code || String(Math.floor(100000 + Math.random()*900000));
         db.prepare("UPDATE signups SET status='approved', verify_code=?, updated_at=? WHERE id=?").run(code, now(), row.id);
-        await telegram.sendMessage('? Approved <b>' + telegram.escapeHtml(row.ref) + '</b> (' + telegram.escapeHtml(maskName(row.name)) + ')\nVerification code: <code>' + telegram.escapeHtml(code) + '</code>\nShare this code with the person.', { chatId });
+        await telegram.sendMessage('✅ Approved <b>' + telegram.escapeHtml(row.ref) + '</b> (' + telegram.escapeHtml(maskName(row.name)) + ')\nVerification code: <code>' + telegram.escapeHtml(code) + '</code>\nShare this code with the person.', { chatId });
         return { ok: true };
       }
       if (command === '/deny') {
@@ -234,7 +236,36 @@ async function handleUpdate(update) {
         const row = db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref);
         if (!row) { await telegram.sendMessage('Signup not found: ' + telegram.escapeHtml(ref), { chatId }); return { ok: true }; }
         db.prepare("UPDATE signups SET status='denied', updated_at=? WHERE id=?").run(now(), row.id);
-        await telegram.sendMessage('? Denied <b>' + telegram.escapeHtml(row.ref) + '</b> (' + telegram.escapeHtml(maskName(row.name)) + ').', { chatId });
+        await telegram.sendMessage('❌ Denied <b>' + telegram.escapeHtml(row.ref) + '</b> (' + telegram.escapeHtml(maskName(row.name)) + ').', { chatId });
+        return { ok: true };
+      }
+
+      if (command === '/temppass') {
+        const ref = String(arg||'').trim().toUpperCase();
+        if (!ref) { await telegram.sendMessage('Use: <code>/temppass SU-XXXXXX</code>', { chatId }); return { ok: true }; }
+        const row = db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref);
+        if (!row) { await telegram.sendMessage('Signup not found: ' + telegram.escapeHtml(ref), { chatId }); return { ok: true }; }
+        const temp = 'LL' + Math.random().toString(36).slice(2,8).toUpperCase() + '!';
+        const pw = auth.hashPassword(temp);
+        db.prepare('UPDATE signups SET password_salt=?, password_hash=?, session_version=COALESCE(session_version,0)+1, updated_at=? WHERE id=?').run(pw.salt, pw.hash, now(), row.id);
+        audit({ action: 'signup.password_reset_generated_telegram', entity: 'signup', entityId: row.id, detail: row.ref, ip: 'telegram' });
+        await telegram.sendMessage('🔐 Temporary password set for <b>' + telegram.escapeHtml(row.ref) + '</b> (' + telegram.escapeHtml(maskName(row.name)) + ')\n\nTemporary password (share privately): <code>' + telegram.escapeHtml(temp) + '</code>\n\nThe member was logged out and must log in with this password. They can change it in their dashboard.', { chatId });
+        return { ok: true };
+      }
+
+      if (command === '/setpass') {
+        const raw = String(arg||'').trim();
+        const m = raw.match(/^(\S+)\s+(.+)$/);
+        const ref = m ? m[1].toUpperCase() : raw.toUpperCase();
+        const newPass = m ? m[2].trim() : '';
+        if (!ref || !newPass) { await telegram.sendMessage('Use: <code>/setpass SU-XXXXXX NewPassword123</code>', { chatId }); return { ok: true }; }
+        if (newPass.length < 6) { await telegram.sendMessage('Password must be at least 6 characters.', { chatId }); return { ok: true }; }
+        const row = db.prepare('SELECT * FROM signups WHERE UPPER(ref)=UPPER(?)').get(ref);
+        if (!row) { await telegram.sendMessage('Signup not found: ' + telegram.escapeHtml(ref), { chatId }); return { ok: true }; }
+        const pw = auth.hashPassword(newPass);
+        db.prepare('UPDATE signups SET password_salt=?, password_hash=?, session_version=COALESCE(session_version,0)+1, updated_at=? WHERE id=?').run(pw.salt, pw.hash, now(), row.id);
+        audit({ action: 'signup.password_set_by_admin_telegram', entity: 'signup', entityId: row.id, detail: row.ref, ip: 'telegram' });
+        await telegram.sendMessage('🔐 Password updated for <b>' + telegram.escapeHtml(row.ref) + '</b> (' + telegram.escapeHtml(maskName(row.name)) + ')\n\nThe member was logged out and must log in with the password you set. They can change it in their dashboard.', { chatId });
         return { ok: true };
       }
 
@@ -264,6 +295,11 @@ async function handleUpdate(update) {
         if (action === 'cancel') { await minimize('Closed.'); return { ok: true }; }
         if (action === 'status') { await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Sending status' }); await cmdStatus(chatId); return { ok: true }; }
         if (action === 'claims') { await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Sending claims' }); await cmdClaims(chatId); return { ok: true }; }
+        if (action === 'temppass') {
+          await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Password help' });
+          await telegram.sendMessage('<b>Member password reset</b>\n\nGenerate a random temporary password:\n<code>/temppass SU-XXXXXX</code>\n\nSet a specific password:\n<code>/setpass SU-XXXXXX NewPassword123</code>\n\nThe member will be logged out and must log in with the new password. After login they can change it in their dashboard.', { chatId });
+          return { ok: true };
+        }
       }
       if (parts[0] === 'signup') {
         const action = parts[1];

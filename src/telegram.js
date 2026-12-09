@@ -101,6 +101,8 @@ async function registerCommands() {
       {command:'approve', description:'Approve signup (SU-XXXXXX)'},
       {command:'deny', description:'Deny signup (SU-XXXXXX)'},
       {command:'deliver', description:'Mark delivered (SU-XXXXXX)'},
+      {command:'temppass', description:'Generate temp password (SU-XXXXXX)'},
+      {command:'setpass', description:'Set password (SU-XXXXXX newpass)'},
       {command:'claims', description:'Latest claims'},
       {command:'claim', description:'One claim (LL-XXXXXX)'},
       {command:'gift', description:'Attach gift to claim'}
