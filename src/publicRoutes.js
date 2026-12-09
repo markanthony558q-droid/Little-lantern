@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 const { db, now, GIFT_DIR } = require('./db');
 const { sendHtml, redirect, readBody, parseForm, sendFile } = require('./http');
@@ -161,7 +161,7 @@ function register(router) {
       <h1>${esc(t(locale, 'home.hero_title'))}</h1>
       <p class="hero-lead">${esc(t(locale, 'home.hero_sub'))}</p>
       <div class="hero-actions">
-        <a class="btn" href="#giveaways">Recent gift giveaways</a>
+        <a class="btn" href="#how-it-works">${esc(t(locale, 'home.how_title'))}</a>
         <a class="btn btn-ghost hero-ghost" href="#track-card">${esc(t(locale, 'home.track_title'))}</a>
       </div>
       <div class="hero-badges fade-up">
@@ -215,80 +215,10 @@ function register(router) {
   </div>
 </section>
 
-<section class="section about-band" id="about-us">
-  <div class="wrap">
-    <p class="eyebrow eyebrow-dark">About Little Lantern Gifting Cargo</p>
-    <h2>Brighten every moment with Little Lantern Gifting Cargo</h2>
-    <p class="lead">Brighten every moment with Little Lantern Gifting Cargo, your trusted gifting and cargo partner. Sign up this December and receive a complimentary gift for you and your family at no cost?our way of welcoming you to a smarter, more thoughtful way to give. Whether you?re celebrating a client, rewarding your team, or surprising someone special, Little Lantern Gifting Cargo makes gifting easy, memorable, and beautifully delivered.</p>
 
-    <div class="grid" style="margin-top:18px;">
-      <div class="card fade-up"><div class="service-icon">🎁</div><h3>A Free Gift for You and Your Family</h3><p>Join the Little Lantern Gifting Cargo community this December and receive a free gift for you and your family at no cost. It?s a simple way to experience the quality, care, and attention we put into every package.</p></div>
-      <div class="card fade-up"><div class="service-icon">?</div><h3>Thoughtful Gifts for Every Occasion</h3><p>From client appreciation and employee recognition to birthdays, farewells, and milestone celebrations, our curated gift options are chosen to leave a lasting impression.</p></div>
-      <div class="card fade-up"><div class="service-icon">🚢</div><h3>Gifting Backed by Reliable Cargo &amp; Delivery</h3><p>As a dedicated gifting and cargo company, we handle packaging and delivery with care?ensuring your gifts arrive safely, on time, and in perfect condition, near or far.</p></div>
-    </div>
-    <div class="grid" style="margin-top:18px;">
-      <div class="card fade-up"><div class="service-icon">💎</div><h3>Luxury Meets Practicality</h3><p>Our selections blend elegance with everyday usefulness. From premium keepsakes and branded items to practical essentials, we offer gifts people will truly value and remember.</p></div>
-      <div class="card fade-up"><div class="service-icon">?</div><h3>Simple, Stress-Free Experience</h3><p>Signing up is quick and easy. Once you?re in, Little Lantern Gifting Cargo makes it simple to choose, send, and track your gifts?giving you a smooth experience from selection to delivery.</p></div>
-      <div class="card fade-up"><div class="service-icon">🤝</div><h3>Why Choose Little Lantern Gifting Cargo?</h3><p>Little Lantern Gifting Cargo combines the warmth of thoughtful gifting with the reliability of a cargo service you can trust. Every gift is handled with care, and every delivery is made with purpose.</p></div>
-    </div>
-    <div class="notice panel" style="margin-top:18px;text-align:center;">
-      <strong>Sign up with Little Lantern Gifting Cargo this December and receive your free gift for you and your family at no cost?because every great connection deserves a bright beginning.</strong>
-    </div>
-  </div>
-</section>
 
-<section class="section" id="giveaways">
-  <div class="wrap">
-    <p class="eyebrow eyebrow-dark">Recent gift giveaways</p>
-    <h2>Recent gift giveaways</h2>
-    <div class="grid" style="margin-top:18px;">
-      <article class="card fade-up">
-        <img class="card-photo" src="${esc(hs('give1_img','/assets/hero-family.jpg'))}" alt="${esc(hs('give1_title','Smart speaker giveaway'))}" loading="eager" style="height:220px;object-fit:cover;width:100%;display:block;">
-        <h3>${esc(hs('give1_title','Smart speaker giveaway'))}</h3>
-        <p>A practical home gift prepared for families, packed and delivered with care.</p>
-      </article>
-      <article class="card fade-up">
-        <img class="card-photo" src="${esc(hs('give2_img','/assets/th.jpg'))}" alt="${esc(hs('give2_title','Checklist event giveaway'))}" loading="eager" style="height:220px;object-fit:cover;width:100%;display:block;">
-        <h3>${esc(hs('give2_title','Checklist event giveaway'))}</h3>
-        <p>Community gift event with simple check-in, confirmation, and happy delivery.</p>
-      </article>
-      <article class="card fade-up">
-        <img class="card-photo" src="${esc(hs('give3_img','/assets/my.jpg'))}" alt="${esc(hs('give3_title','Little Lantern Gifting Cargo gift package'))}" loading="eager" style="height:220px;object-fit:cover;width:100%;display:block;">
-        <h3>${esc(hs('give3_title','Little Lantern Gifting Cargo gift package'))}</h3>
-        <p>Carefully selected gift packages for families, with tracking and support.</p>
-      </article>
-      <article class="card fade-up">
-        <img class="card-photo" src="/assets/mm.jpg" alt="Family gift delivery" loading="lazy" style="height:220px;object-fit:cover;width:100%;display:block;">
-        <h3>Family gift delivery</h3>
-        <p>Gifts delivered with care for families.</p>
-      </article>
-      <article class="card fade-up">
-        <img class="card-photo" src="/assets/id.jpg" alt="Community care package" loading="lazy" style="height:220px;object-fit:cover;width:100%;display:block;">
-        <h3>Community care package</h3>
-        <p>Thoughtful packages prepared for special moments.</p>
-      </article>
-      <article class="card fade-up">
-        <img class="card-photo" src="/assets/vn.jpg" alt="Happy delivery moment" loading="lazy" style="height:220px;object-fit:cover;width:100%;display:block;">
-        <h3>Happy delivery moment</h3>
-        <p>From our team to your family with care.</p>
-      </article>
-    </div>
-  </div>
-</section>
 
-<section class="section">
-  <div class="wrap">
-    <p class="eyebrow eyebrow-dark">Recent comments</p>
-    <h2>What families say</h2>
-    <div class="grid">
-      <div class="card"><p>"The update was clear and the gift arrived safely. Thank you."</p><p class="muted"><strong>Siti, Malaysia</strong></p></div>
-      <div class="card"><p>"We could check the progress and the support team replied kindly."</p><p class="muted"><strong>Arun, Thailand</strong></p></div>
-      <div class="card"><p>"Very happy with the delivery. Everything was handled with care."</p><p class="muted"><strong>Mai, Vietnam</strong></p></div>
-    </div>
-  </div>
-</section>
-
-<section class="section">
+<section class="section" id="how-it-works">
   <div class="wrap">
     <p class="eyebrow eyebrow-dark">${esc(t(locale, 'home.how_title'))}</p>
     <h2>${esc(t(locale, 'home.how_title'))}</h2>
@@ -771,7 +701,7 @@ function register(router) {
 
   <div class="panel">
     <h2>Your sharing progress</h2>
-    <p class="muted">Don?t keep it to yourself ? share your unique link with family and friends so they can sign up too. Share for a chance to win big gift delivery to your door, step by step. When people sign up with your code, your progress grows.</p>
+    <p class="muted">If you like, you can share your link with family and friends so they can sign up too. There is no prize, no draw and no reward for sharing ? it is only there if you want it.</p>
     <p><strong>Your level:</strong> <span class="badge">${esc(level)}</span></p>
     <p><strong>People you brought:</strong> ${esc(String(refCount))}</p>
     <p class="muted">${esc(nextLevel)}</p>
@@ -820,20 +750,6 @@ function register(router) {
     ${row.delivery_note ? '<p><strong>Note:</strong> ' + esc(row.delivery_note) + '</p>' : '<p class="muted">Delivery details will appear here when available.</p>'}
   </div>
 
-  <div class="panel">
-    <h2>Delivery identification</h2>
-    <p class="muted">If you are approved/qualified, submit your preferred means of identification. We use it only to confirm delivery.</p>
-    <form method="post" action="/account/id">
-      <label for="id_type">Preferred ID type</label>
-      <select id="id_type" name="id_type">
-        ${['','National ID','Passport','Driver\'s license','Voter card','Other'].map(v=>'<option value="'+esc(v)+'"'+(String(row.id_type||'')===v?' selected':'')+'>'+(v||'Select')+'</option>').join('')}
-      </select>
-      <label for="id_value">ID number / details</label>
-      <input id="id_value" name="id_value" type="text" maxlength="120" value="${esc(row.id_value||'')}" placeholder="Enter ID number">
-      <div class="form-actions"><button class="btn" type="submit">Save identification</button></div>
-    </form>
-  </div>
-  <div class="notice"><strong>Important:</strong> Come back and log in to check if you are approved and qualified. If approved, submit your preferred means of identification here so we can confirm delivery.<br>If you have any problem retrieving your details, kindly contact our customer support. <a class="btn btn-sm" href="/support">Contact support</a><br><strong>There is nothing to pay ? ever.</strong></div>
 
   <div class="panel">
     <h2>Profile details</h2>
@@ -896,14 +812,11 @@ function register(router) {
     redirect(ctx.res, '/account?pw=1');
   });
 
+  // ID / passport collection removed: the service never needs identity documents.
   router.post('/account/id', async (ctx) => {
     const row = readUserSession(ctx);
     if (!row) return redirect(ctx.res, ctx.sessionReset ? '/signup/login?reset=1' : '/signup/login');
-    const form = parseForm(await readBody(ctx.req, 16*1024));
-    const idType = String(form.id_type||'').trim().slice(0,60);
-    const idValue = String(form.id_value||'').trim().slice(0,120);
-    db.prepare('UPDATE signups SET id_type=?, id_value=?, updated_at=? WHERE id=?').run(idType||null, idValue||null, now(), row.id);
-    redirect(ctx.res, '/account?saved=1');
+    redirect(ctx.res, '/account');
   });
 
   router.get('/account/gift', (ctx) => {
