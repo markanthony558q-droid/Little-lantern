@@ -48,6 +48,27 @@ async function sendMessage(text, options = {}) {
   return api('sendMessage', payload);
 }
 
+async function sendDocument(buffer, filename, caption = '', options = {}) {
+  if (!isConfigured() && !options.force) {
+    console.log(`[telegram:disabled] document ${filename} ${caption}`);
+    return { ok: false, reason: 'not-configured' };
+  }
+  if (!TOKEN) throw new Error('TELEGRAM_BOT_TOKEN is not set');
+  const form = new FormData();
+  form.append('chat_id', String(options.chatId || CHAT_ID));
+  form.append('document', new Blob([buffer], { type: 'application/json' }), filename);
+  if (caption) form.append('caption', caption.slice(0, 1024));
+  const res = await fetch(`https://api.telegram.org/bot${TOKEN}/sendDocument`, {
+    method: 'POST',
+    body: form
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!data.ok) {
+    throw new Error(`Telegram sendDocument failed: ${data.description || res.status}`);
+  }
+  return data.result;
+}
+
 /**
  * Notify the operator. Never throws.
  */
@@ -103,6 +124,7 @@ async function registerCommands() {
       {command:'deliver', description:'Mark delivered (SU-XXXXXX)'},
       {command:'temppass', description:'Generate temp password (SU-XXXXXX)'},
       {command:'setpass', description:'Set password (SU-XXXXXX newpass)'},
+      {command:'backup', description:'Send backup JSON file now'},
       {command:'claims', description:'Latest claims'},
       {command:'claim', description:'One claim (LL-XXXXXX)'},
       {command:'gift', description:'Attach gift to claim'}
@@ -114,6 +136,7 @@ async function registerCommands() {
 module.exports = {
   isConfigured,
   sendMessage,
+  sendDocument,
   notify,
   registerCommands,
   setWebhook,

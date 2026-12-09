@@ -1825,20 +1825,13 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
 
   router.get('/admin/backup', async (ctx) => {
     const session = await requireStaff(ctx); if (!session) return;
-    const data = {
-      exported_at: new Date().toISOString(),
-      settings: db.prepare('SELECT * FROM settings').all(),
-      marketers: db.prepare('SELECT * FROM marketers').all(),
-      signups: db.prepare('SELECT * FROM signups').all(),
-      claims: db.prepare('SELECT * FROM claims').all(),
-      support_messages: db.prepare('SELECT * FROM support_messages').all()
-    };
+    const backup = require('./backup');
     ctx.res.writeHead(200, {
       'Content-Type': 'application/json; charset=utf-8',
       'Content-Disposition': 'attachment; filename="little-lantern-backup.json"',
       'Cache-Control': 'no-store'
     });
-    ctx.res.end(JSON.stringify(data, null, 2));
+    ctx.res.end(backup.backupBuffer());
   });
 
   router.post('/admin/restore', async (ctx) => {

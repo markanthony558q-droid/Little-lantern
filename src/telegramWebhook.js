@@ -177,7 +177,7 @@ async function handleUpdate(update) {
         const openRow = db.prepare("SELECT value FROM settings WHERE key='signups_open'").get();
         const open = !openRow || openRow.value !== '0';
         await telegram.sendMessage(
-          '<b>Little Lantern Gifting Cargo admin bot</b>\n\nSignups: ' + (open ? '✅ OPEN' : '⛔ CLOSED') + '\n\nTap an action, or use commands:\n/menu /open /close /pending /approved /waiting /delivered\n/approve SU-XXXXXX /deny SU-XXXXXX /deliver SU-XXXXXX\n/temppass SU-XXXXXX (generate temp password)\n/setpass SU-XXXXXX newpassword (set password)',
+          '<b>Little Lantern Gifting Cargo admin bot</b>\n\nSignups: ' + (open ? '✅ OPEN' : '⛔ CLOSED') + '\n\nTap an action, or use commands:\n/menu /open /close /pending /approved /waiting /delivered\n/approve SU-XXXXXX /deny SU-XXXXXX /deliver SU-XXXXXX\n/temppass SU-XXXXXX (generate temp password)\n/setpass SU-XXXXXX newpassword (set password)\n/backup (send backup JSON file)',
           {
             chatId,
             replyMarkup: {
@@ -186,7 +186,7 @@ async function handleUpdate(update) {
                 [{ text: '📋 Pending', callback_data: 'signup:list' }, { text: '✅ Approved', callback_data: 'signup:approved' }],
                 [{ text: '⏳ Waiting', callback_data: 'signup:waiting' }, { text: '📦 Delivered', callback_data: 'signup:delivered' }],
                 [{ text: '📊 Status', callback_data: 'admin:status' }, { text: '🎁 Claims', callback_data: 'admin:claims' }],
-                [{ text: '🔐 Temp password help', callback_data: 'admin:temppass' }],
+                [{ text: '💾 Backup now', callback_data: 'admin:backup' }, { text: '🔐 Temp password help', callback_data: 'admin:temppass' }],
                 [{ text: '✖ Cancel / Minimise', callback_data: 'admin:cancel' }]
               ]
             }
@@ -269,6 +269,14 @@ async function handleUpdate(update) {
         return { ok: true };
       }
 
+      if (command === '/backup') {
+        const backup = require('./backup');
+        const buf = backup.backupBuffer();
+        const stamp = new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
+        await telegram.sendDocument(buf, `little-lantern-backup-${stamp}.json`, 'Little Lantern backup. Restore in Admin → Settings → Restore backup.', { chatId });
+        return { ok: true };
+      }
+
       if (command === '/status') return await cmdStatus(chatId).then(() => ({ ok: true }));
       if (command === '/claims') return await cmdClaims(chatId).then(() => ({ ok: true }));
       if (command === '/claim') return await cmdClaim(chatId, arg).then(() => ({ ok: true }));
@@ -298,6 +306,14 @@ async function handleUpdate(update) {
         if (action === 'temppass') {
           await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Password help' });
           await telegram.sendMessage('<b>Member password reset</b>\n\nGenerate a random temporary password:\n<code>/temppass SU-XXXXXX</code>\n\nSet a specific password:\n<code>/setpass SU-XXXXXX NewPassword123</code>\n\nThe member will be logged out and must log in with the new password. After login they can change it in their dashboard.', { chatId });
+          return { ok: true };
+        }
+        if (action === 'backup') {
+          await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Sending backup' });
+          const backup = require('./backup');
+          const buf = backup.backupBuffer();
+          const stamp = new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
+          await telegram.sendDocument(buf, `little-lantern-backup-${stamp}.json`, 'Little Lantern backup. Restore in Admin → Settings → Restore backup.', { chatId });
           return { ok: true };
         }
       }

@@ -340,6 +340,23 @@ visitors.purgeOld();
 
 telegram.registerCommands().catch(()=>{});
 
+// Automatic Telegram backup (helps recover from Render free-tier resets).
+const backup = require('./backup');
+function sendTelegramBackup(reason = 'Automatic') {
+  if (!telegram.isConfigured()) return;
+  try {
+    const buf = backup.backupBuffer();
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    telegram
+      .sendDocument(buf, `little-lantern-backup-${stamp}.json`, `${reason} Little Lantern backup. Restore in Admin → Settings → Restore backup.`)
+      .catch((err) => console.error('[backup] telegram send failed:', err.message));
+  } catch (err) {
+    console.error('[backup] build failed:', err.message);
+  }
+}
+setTimeout(() => sendTelegramBackup('Startup'), 30 * 1000).unref();
+setInterval(() => sendTelegramBackup('Automatic 6-hour'), 6 * 60 * 60 * 1000).unref();
+
 const server = http.createServer((req, res) => {
   handle(req, res).catch((err) => {
     console.error('[server] unhandled error:', err);
