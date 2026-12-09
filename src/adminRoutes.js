@@ -1851,6 +1851,17 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
     ctx.res.end(zip);
   });
 
+  router.post('/admin/backup/github', async (ctx) => {
+    const session = await requireStaff(ctx); if (!session) return;
+    const form = parseForm(await readBody(ctx.req, 1024 * 1024));
+    if (!csrfValid(session, form)) return redirect(ctx.res, '/admin/settings?err=CSRF+check+failed');
+    const backup = require('./backup');
+    if (!backup.githubEnabled()) return redirect(ctx.res, '/admin/settings?err=GitHub+backup+is+not+configured');
+    const result = await backup.pushBackupToGitHub('From Admin');
+    audit({ staffId: session.staff_id, action: 'backup.github', entity: 'backup', detail: result.ok ? 'saved' : String(result.reason), ip: ctx.ip });
+    redirect(ctx.res, result.ok ? '/admin/settings?saved=GitHub+backup+saved' : '/admin/settings?err=GitHub+backup+failed');
+  });
+
   router.post('/admin/backup/telegram', async (ctx) => {
     const session = await requireStaff(ctx); if (!session) return;
     const form = parseForm(await readBody(ctx.req, 1024 * 1024));
@@ -1934,7 +1945,12 @@ ${preview ? `<div class="notice"><strong>Preview only.</strong> Nothing left thi
           <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
           <div class="form-actions"><button class="btn btn-sm" type="submit">Send backup to Telegram now</button></div>
         </form>
-        <p class="muted">The bot also sends a data backup every 6 hours and an uploads ZIP once a day Monday to Saturday. Forward any backup file or ZIP back to the bot to restore it automatically.</p>
+        <p class="muted">The bot also sends a data backup on the configured schedule and an uploads ZIP once a day Monday to Saturday. Forward any backup file or ZIP back to the bot to restore it automatically.</p>
+        <p class="muted">GitHub auto-restore: ${(() => { const b = require('./backup'); return b.githubEnabled() ? '&#9989; ready (' + esc(b.githubConfig().repo) + ')' : 'not set yet'; })()}</p>
+        <form method="post" action="/admin/backup/github">
+          <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
+          <div class="form-actions"><button class="btn btn-sm" type="submit">Save backup to GitHub now</button></div>
+        </form>
         <form method="post" action="/admin/restore">
           <input type="hidden" name="_csrf" value="${esc(session.csrf)}">
           <label>Paste backup JSON to restore</label>

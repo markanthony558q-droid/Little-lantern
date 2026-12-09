@@ -342,18 +342,28 @@ telegram.registerCommands().catch(()=>{});
 
 // Automatic Telegram backup + auto-restore (helps recover from Render free-tier resets).
 const backup = require('./backup');
+const BACKUP_INTERVAL_HOURS = Math.max(1, Number(process.env.BACKUP_INTERVAL_HOURS || 6));
+const BACKUP_AUTO_SECONDS = Math.max(10, Number(process.env.BACKUP_AUTO_SECONDS || 30));
+// Silent safety copy every 30 seconds (local snapshot + encrypted GitHub copy when data changed).
+setInterval(() => backup.autoBackupTick(), BACKUP_AUTO_SECONDS * 1000).unref();
 setTimeout(() => backup.sendTelegramBackup('Startup'), 30 * 1000).unref();
-setInterval(() => backup.sendTelegramBackup('Automatic 6-hour'), 6 * 60 * 60 * 1000).unref();
+setInterval(() => backup.sendTelegramBackup('Automatic ' + BACKUP_INTERVAL_HOURS + '-hour'), BACKUP_INTERVAL_HOURS * 60 * 60 * 1000).unref();
 
-// Uploaded files (images) ZIP: once a day, Monday to Saturday.
+// Uploaded files (images) ZIP: once a day on the configured days (default Monday-Saturday).
 function scheduleFilesBackup() {
+  const filesHour = Math.min(23, Math.max(0, Number(process.env.BACKUP_FILES_HOUR || 9)));
+  const configuredDays = String(process.env.BACKUP_FILES_DAYS || '1,2,3,4,5,6')
+    .split(',')
+    .map((n) => Number(String(n).trim()))
+    .filter((n) => n >= 0 && n <= 6);
+  const allowedDays = configuredDays.length ? configuredDays : [1, 2, 3, 4, 5, 6];
   const run = () => {
-    if (new Date().getDay() === 0) return; // Sunday skipped: first 6 days of the week
+    if (!allowedDays.includes(new Date().getDay())) return;
     backup.sendTelegramUploads('Daily files');
   };
   const delay = Math.max(1000, (() => {
     const next = new Date();
-    next.setHours(9, 0, 0, 0);
+    next.setHours(filesHour, 0, 0, 0);
     if (next.getTime() <= Date.now()) next.setDate(next.getDate() + 1);
     return next.getTime() - Date.now();
   })());
@@ -381,6 +391,14 @@ async function detectWipeAndAutoRestore() {
       if (restored) source = 'backup stored on this server';
     } catch (err) {
       console.error('[restore] local snapshot failed:', err.message);
+    }
+    if (!restored) {
+      try {
+        restored = await backup.restoreFromGitHub();
+        if (restored) source = 'encrypted GitHub backup';
+      } catch (err) {
+        console.error('[restore] GitHub backup failed:', err.message);
+      }
     }
     if (!restored && process.env.BACKUP_RESTORE_URL) {
       try {

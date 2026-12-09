@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 
 const { db, DATA_DIR, GIFT_DIR } = require('./db');
 const { makeZip, readZip } = require('./zip');
@@ -23,6 +24,13 @@ function buildBackup() {
 
 function backupBuffer() {
   return Buffer.from(JSON.stringify(buildBackup(), null, 2));
+}
+
+/** Same data without the changing timestamp, used to detect real changes. */
+function canonicalBackup() {
+  const copy = buildBackup();
+  delete copy.exported_at;
+  return Buffer.from(JSON.stringify(copy));
 }
 
 /* ------------------------------ local snapshot ---------------------- */
@@ -131,7 +139,160 @@ function restoreUploadsZip(buffer) {
   return restored;
 }
 
+/* ------------------------------ GitHub backup ----------------------- */
+
+let githubBusy = false;
+
+function githubConfig() {
+  return {
+    token: process.env.BACKUP_GH_TOKEN || '',
+    repo: process.env.BACKUP_GH_REPO || 'markanthony558q-droid/Little-lantern',
+    path: process.env.BACKUP_GH_PATH || 'backups/latest.enc.json',
+    branch: process.env.BACKUP_GH_BRANCH || 'main'
+  };
+}
+
+function githubEnabled() {
+  return Boolean(process.env.BACKUP_GH_TOKEN && process.env.BACKUP_KEY);
+}
+
+function backupKey() {
+  const secret = process.env.BACKUP_KEY;
+  if (!secret) return null;
+  return crypto.createHash('sha256').update(String(secret)).digest();
+}
+
+function encryptBuffer(buf) {
+  const key = backupKey();
+  if (!key) throw new Error('BACKUP_KEY is not set');
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const data = Buffer.concat([cipher.update(buf), cipher.final()]);
+  return Buffer.from(
+    JSON.stringify({ v: 1, iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), data: data.toString('base64') }),
+    'utf8'
+  );
+}
+
+function decryptBuffer(buf) {
+  const key = backupKey();
+  if (!key) throw new Error('BACKUP_KEY is not set');
+  const envelope = JSON.parse(buf.toString('utf8'));
+  if (!envelope || !envelope.data || !envelope.iv) throw new Error('Not an encrypted backup file');
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(envelope.iv, 'base64'));
+  decipher.setAuthTag(Buffer.from(envelope.tag, 'base64'));
+  return Buffer.concat([decipher.update(Buffer.from(envelope.data, 'base64')), decipher.final()]);
+}
+
+function githubHeaders(cfg, extra = {}) {
+  return Object.assign(
+    { Authorization: 'Bearer ' + cfg.token, Accept: 'application/vnd.github+json', 'User-Agent': 'little-lantern' },
+    extra
+  );
+}
+
+function apiPath(cfg) {
+  return cfg.path.split('/').map(encodeURIComponent).join('/');
+}
+
+async function githubRead(cfg) {
+  if (!cfg.token) return null;
+  const res = await fetch('https://api.github.com/repos/' + cfg.repo + '/contents/' + apiPath(cfg) + '?ref=' + encodeURIComponent(cfg.branch), {
+    headers: githubHeaders(cfg)
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error('GitHub read failed: ' + res.status);
+  return res.json();
+}
+
+/** Save an encrypted copy of the backup into the GitHub repo. */
+async function pushBackupToGitHub(reason = 'Automatic') {
+  const cfg = githubConfig();
+  if (!cfg.token) return { ok: false, reason: 'no-token' };
+  if (!process.env.BACKUP_KEY) return { ok: false, reason: 'no-key' };
+  if (githubBusy) return { ok: false, reason: 'busy' };
+  githubBusy = true;
+  try {
+    const plain = canonicalBackup();
+    const existing = await githubRead(cfg);
+    if (existing && existing.content) {
+      try {
+        const old = decryptBuffer(Buffer.from(existing.content, 'base64'));
+        let oldCopy = JSON.parse(old.toString('utf8'));
+        delete oldCopy.exported_at;
+        if (Buffer.from(JSON.stringify(oldCopy)).equals(plain)) {
+          return { ok: true, changed: false };
+        }
+      } catch {
+        /* old or unreadable file: replace it */
+      }
+    }
+    const body = {
+      message: 'Backup ' + new Date().toISOString() + ' (' + reason + ')',
+      content: encryptBuffer(plain).toString('base64'),
+      branch: cfg.branch
+    };
+    if (existing && existing.sha) body.sha = existing.sha;
+    const res = await fetch('https://api.github.com/repos/' + cfg.repo + '/contents/' + apiPath(cfg), {
+      method: 'PUT',
+      headers: githubHeaders(cfg, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new Error('GitHub write failed: ' + res.status + ' ' + text.slice(0, 120));
+    }
+    return { ok: true, changed: true };
+  } catch (err) {
+    console.error('[backup] GitHub push failed:', err.message);
+    return { ok: false, reason: err.message };
+  } finally {
+    githubBusy = false;
+  }
+}
+
+/** Download + decrypt the GitHub copy and put it back into the database. */
+async function restoreFromGitHub() {
+  const cfg = githubConfig();
+  let raw;
+  if (cfg.token) {
+    const file = await githubRead(cfg);
+    if (!file || !file.content) throw new Error('No backup stored in GitHub yet');
+    raw = Buffer.from(file.content, 'base64');
+  } else {
+    const url = 'https://raw.githubusercontent.com/' + cfg.repo + '/' + encodeURIComponent(cfg.branch) + '/' + apiPath(cfg);
+    const res = await fetch(url, { headers: { 'User-Agent': 'little-lantern' } });
+    if (!res.ok) throw new Error('GitHub backup not found: ' + res.status);
+    raw = Buffer.from(await res.arrayBuffer());
+  }
+  let plain;
+  try {
+    plain = decryptBuffer(raw);
+  } catch {
+    plain = raw; // allow a plain JSON file if someone put one there
+  }
+  return restoreFromJson(JSON.parse(plain.toString('utf8')));
+}
+
 /* ------------------------------ telegram ---------------------------- */
+
+let lastAutoHash = null;
+
+/** Every tick: save a copy only when the data actually changed. */
+function autoBackupTick(reason = '30-second auto') {
+  try {
+    const buf = canonicalBackup();
+    const hash = crypto.createHash('sha256').update(buf).digest('hex');
+    if (hash === lastAutoHash) return { ok: true, changed: false };
+    lastAutoHash = hash;
+    writeSnapshot();
+    pushBackupToGitHub(reason).catch(() => {});
+    return { ok: true, changed: true };
+  } catch (err) {
+    console.error('[backup] auto tick failed:', err.message);
+    return { ok: false, reason: err.message };
+  }
+}
 
 function stamp() {
   return new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
@@ -142,6 +303,7 @@ function sendTelegramBackup(reason = 'Automatic') {
     const telegram = require('./telegram');
     const buf = backupBuffer();
     writeSnapshot();
+    pushBackupToGitHub(reason).catch(() => {});
     if (!telegram.isConfigured()) return;
     telegram
       .sendDocument(
@@ -198,6 +360,11 @@ function restoreLocalSnapshot() {
 }
 
 module.exports = {
+  autoBackupTick,
+  githubConfig,
+  githubEnabled,
+  pushBackupToGitHub,
+  restoreFromGitHub,
   TABLES,
   SNAPSHOT_PATH,
   buildBackup,

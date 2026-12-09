@@ -324,7 +324,10 @@ async function handleUpdate(update) {
       if (command === '/restore') {
         const backup = require('./backup');
         try {
-          const restored = backup.restoreLocalSnapshot();
+          let restored = backup.restoreLocalSnapshot();
+          if (!restored) {
+            try { restored = await backup.restoreFromGitHub(); } catch (err) { console.error('[restore] GitHub fallback failed:', err.message); }
+          }
           if (!restored) {
             await telegram.sendMessage('No backup is stored on this server (Render free storage may have wiped it).\n\n<b>Forward the latest little-lantern-backup-....json file to this chat</b> and I will restore it automatically.\n\nYou can also send the little-lantern-files-....zip to restore uploaded images.', { chatId });
             return { ok: true, restored: 0 };
@@ -393,6 +396,9 @@ async function handleUpdate(update) {
             await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'Restore failed', show_alert: true });
             await telegram.sendMessage('\u26A0\uFE0F Restore failed: ' + telegram.escapeHtml(err.message || 'unknown error'), { chatId });
             return { ok: false, reason: err.message };
+          }
+          if (!restored) {
+            try { restored = await backup.restoreFromGitHub(); } catch (err) { console.error('[restore] GitHub fallback failed:', err.message); }
           }
           if (!restored) {
             await telegram.api('answerCallbackQuery', { callback_query_id: q.id, text: 'No backup on server' });
