@@ -169,9 +169,41 @@ async function handleUpdate(update) {
         return { ok: false, reason: 'unauthorised-chat' };
       }
 
-      const text = String(message.text || '').trim();
+      const text = String(message.text || message.caption || '').trim();
       const [command, ...rest] = text.split(/\s+/);
       const arg = rest.join(' ').trim();
+
+      // Auto-restore: if admin sends/forwards a backup JSON file, restore it.
+      if (message.document && !String(command || '').toLowerCase().startsWith('/gift')) {
+        const fname = String(message.document.file_name || '').toLowerCase();
+        if (fname.endsWith('.json') && fname.includes('backup')) {
+          try {
+            const remotePath = await telegram.getFilePath(message.document.file_id);
+            const buffer = await telegram.downloadFile(remotePath);
+            const data = JSON.parse(buffer.toString('utf8'));
+            const tables = ['settings','marketers','signups','claims','support_messages'];
+            let restored = 0;
+            for (const t of tables) {
+              const rows = Array.isArray(data[t]) ? data[t] : [];
+              for (const row of rows) {
+                try {
+                  const cols = Object.keys(row);
+                  if (!cols.length) continue;
+                  const placeholders = cols.map(()=>'?').join(',');
+                  db.prepare(`INSERT OR REPLACE INTO ${t} (${cols.join(',')}) VALUES (${placeholders})`).run(...cols.map(c=>row[c]));
+                  restored++;
+                } catch {}
+              }
+            }
+            audit({ action: 'restore.telegram', entity: 'backup', detail: 'rows='+restored, ip: 'telegram' });
+            await telegram.sendMessage('✅ Backup restored from Telegram file (<b>' + telegram.escapeHtml(String(restored)) + '</b> rows).', { chatId });
+            return { ok: true, restored };
+          } catch (err) {
+            await telegram.sendMessage('⚠️ Could not restore that backup file: ' + telegram.escapeHtml(err.message || 'unknown error'), { chatId });
+            return { ok: false, reason: err.message };
+          }
+        }
+      }
 
       if (command === '/start' || command === '/help' || command === '/menu') {
         const openRow = db.prepare("SELECT value FROM settings WHERE key='signups_open'").get();

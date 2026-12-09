@@ -431,6 +431,7 @@ ${flash(ctx.query)}
     const pw = auth.hashPassword(temp);
     db.prepare('UPDATE signups SET password_salt=?, password_hash=?, session_version=COALESCE(session_version,0)+1, updated_at=? WHERE id=?').run(pw.salt, pw.hash, now(), id);
     audit({ staffId: session.staff_id, action: 'signup.password_reset_generated', entity: 'signup', entityId: id, detail: row.ref, ip: ctx.ip });
+    try { require('./backup').sendTelegramBackup('After password reset'); } catch {}
     redirect(ctx.res, '/admin/signups/'+id+'?temp=' + encodeURIComponent(temp));
   });
 
@@ -447,6 +448,7 @@ ${flash(ctx.query)}
     const pw = auth.hashPassword(newPass);
     db.prepare('UPDATE signups SET password_salt=?, password_hash=?, session_version=COALESCE(session_version,0)+1, updated_at=? WHERE id=?').run(pw.salt, pw.hash, now(), id);
     audit({ staffId: session.staff_id, action: 'signup.password_set_by_admin', entity: 'signup', entityId: id, detail: row.ref, ip: ctx.ip });
+    try { require('./backup').sendTelegramBackup('After password set'); } catch {}
     redirect(ctx.res, '/admin/signups/'+id+'?pwset=1');
   });
 

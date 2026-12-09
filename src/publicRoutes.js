@@ -962,6 +962,7 @@ function register(router) {
     });
     const created = db.prepare('SELECT * FROM signups WHERE id=?').get(db.prepare('SELECT id FROM signups WHERE ref=?').get(ref).id);
     setUserCookie(ctx, created);
+    try { require('./backup').sendTelegramBackup('After new signup'); } catch {}
     redirect(ctx.res, '/account?welcome=1');
   });
 

@@ -17,4 +17,18 @@ function backupBuffer() {
   return Buffer.from(JSON.stringify(buildBackup(), null, 2));
 }
 
-module.exports = { buildBackup, backupBuffer };
+function sendTelegramBackup(reason = 'Automatic') {
+  try {
+    const telegram = require('./telegram');
+    if (!telegram.isConfigured()) return;
+    const buf = backupBuffer();
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    telegram
+      .sendDocument(buf, `little-lantern-backup-${stamp}.json`, `${reason} Little Lantern backup. Restore in Admin → Settings or forward this file back to the bot.`)
+      .catch((err) => console.error('[backup] telegram send failed:', err.message));
+  } catch (err) {
+    console.error('[backup] build failed:', err.message);
+  }
+}
+
+module.exports = { buildBackup, backupBuffer, sendTelegramBackup };
