@@ -19,9 +19,36 @@ function isConfigured() {
   return Boolean(TOKEN && CHAT_ID);
 }
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Telegram calls occasionally fail on flaky networks (timeouts, 502s).
+ * Retry a few times so automatic backups are not lost on a single blip.
+ */
+async function fetchWithRetry(url, init = {}, attempts = 4) {
+  let lastError;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      const res = await fetch(url, { ...init, signal: AbortSignal.timeout(30000) });
+      if (res.status === 429 || res.status >= 500) {
+        const retryAfter = Number(res.headers.get('retry-after') || 0);
+        if (attempt < attempts - 1) {
+          await sleep(Math.max(1000, retryAfter * 1000) * (attempt + 1));
+          continue;
+        }
+      }
+      return res;
+    } catch (err) {
+      lastError = err;
+      if (attempt < attempts - 1) await sleep(1000 * (attempt + 1));
+    }
+  }
+  throw lastError || new Error('Telegram network error');
+}
+
 async function api(method, payload) {
   if (!TOKEN) throw new Error('TELEGRAM_BOT_TOKEN is not set');
-  const res = await fetch(`https://api.telegram.org/bot${TOKEN}/${method}`, {
+  const res = await fetchWithRetry(`https://api.telegram.org/bot${TOKEN}/${method}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
@@ -58,7 +85,7 @@ async function sendDocument(buffer, filename, caption = '', options = {}) {
   form.append('chat_id', String(options.chatId || CHAT_ID));
   form.append('document', new Blob([buffer], { type: options.mime || 'application/json' }), filename);
   if (caption) form.append('caption', caption.slice(0, 1024));
-  const res = await fetch(`https://api.telegram.org/bot${TOKEN}/sendDocument`, {
+  const res = await fetchWithRetry(`https://api.telegram.org/bot${TOKEN}/sendDocument`, {
     method: 'POST',
     body: form
   });

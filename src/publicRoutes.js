@@ -103,13 +103,13 @@ function register(router) {
       .map((d) => {
         const code = String(d.country_code || '').toLowerCase();
         const photos = {
-          th: '/assets/th.jpg',
-          my: '/assets/my.jpg',
-          mm: '/assets/mm.jpg',
-          id: '/assets/id.jpg',
-          vn: '/assets/vn.jpg'
+          th: '/assets/dest-th.png',
+          my: '/assets/dest-my.png',
+          mm: '/assets/dest-mm.png',
+          id: '/assets/dest-id.png',
+          vn: '/assets/dest-vn.png'
         };
-        const photo = photos[code] || photos.th;
+        const photo = photos[code] || '/assets/all-destinations.png';
         return `
         <a class="card card-photo" href="/destinations/${esc(code)}" style="position:relative;overflow:hidden;min-height:260px;display:flex;align-items:flex-end;padding:0;background:#6a4a35;">
           <img src="${photo}" alt="${esc(d.name)}" loading="eager" fetchpriority="high" decoding="async" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;">
@@ -124,9 +124,9 @@ function register(router) {
       .join('');
 
     const coming = [
-      { flag: 'ðŸŒ', name: 'Africa', note: 'Coming soon' },
-      { flag: 'ðŸŒ', name: 'Asia', note: 'More places coming soon' },
-      { flag: 'ðŸŒ', name: 'Europe', note: 'Coming soon' }
+      { flag: '🌍', name: 'Africa', note: 'Coming soon' },
+      { flag: '🌏', name: 'Asia', note: 'More places coming soon' },
+      { flag: '🌍', name: 'Europe', note: 'Coming soon' }
     ]
       .map(
         (r) => `
@@ -250,24 +250,24 @@ function register(router) {
     <p class="lead">${esc(t(locale, 'inspire.sub'))}</p>
     <div class="grid inspire-grid">
       <article class="card inspire-card">
-        <div class="flag" aria-hidden="true">ðŸ‡¹ðŸ‡­</div>
+        <div class="flag" aria-hidden="true">🇹🇭</div>
         <h3>${esc(t(locale, 'inspire.th_title'))}</h3>
         <p>${esc(t(locale, 'inspire.th_text'))}</p>
         <p class="source-link"><a href="${esc(t(locale, 'inspire.th_url'))}" target="_blank" rel="noopener">${esc(t(locale, 'inspire.th_source'))}</a></p>
       </article>
       <article class="card inspire-card">
-        <div class="flag" aria-hidden="true">ðŸ‡²ðŸ‡¾</div>
+        <div class="flag" aria-hidden="true">🇲🇾</div>
         <h3>${esc(t(locale, 'inspire.my_title'))}</h3>
         <p>${esc(t(locale, 'inspire.my_text'))}</p>
       </article>
       <article class="card inspire-card">
-        <div class="flag" aria-hidden="true">ðŸ‡²ðŸ‡²</div>
+        <div class="flag" aria-hidden="true">🇲🇲</div>
         <h3>${esc(t(locale, 'inspire.mm_title'))}</h3>
         <p>${esc(t(locale, 'inspire.mm_text'))}</p>
         <p class="source-link"><a href="${esc(t(locale, 'inspire.mm_url'))}" target="_blank" rel="noopener">${esc(t(locale, 'inspire.mm_source'))}</a></p>
       </article>
       <article class="card inspire-card">
-        <div class="flag" aria-hidden="true">ðŸ‡®ðŸ‡©</div>
+        <div class="flag" aria-hidden="true">🇮🇩</div>
         <h3>${esc(t(locale, 'inspire.id_title'))}</h3>
         <p>${esc(t(locale, 'inspire.id_text'))}</p>
       </article>
@@ -287,13 +287,13 @@ function register(router) {
       .map((d) => {
         const code = String(d.country_code || '').toLowerCase();
         const photos = {
-          th: '/assets/th.jpg',
-          my: '/assets/my.jpg',
-          mm: '/assets/mm.jpg',
-          id: '/assets/id.jpg',
-          vn: '/assets/vn.jpg'
+          th: '/assets/dest-th.png',
+          my: '/assets/dest-my.png',
+          mm: '/assets/dest-mm.png',
+          id: '/assets/dest-id.png',
+          vn: '/assets/dest-vn.png'
         };
-        const photo = photos[code] || photos.th;
+        const photo = photos[code] || '/assets/all-destinations.png';
         return `
         <a class="card card-photo" href="/destinations/${esc(code)}" style="position:relative;overflow:hidden;min-height:260px;display:flex;align-items:flex-end;padding:0;background:#6a4a35;">
           <img src="${photo}" alt="${esc(d.name)}" loading="eager" fetchpriority="high" decoding="async" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;">
@@ -422,7 +422,7 @@ function register(router) {
             }>${esc(c.label)}<span class="ch-value">${esc(c.value)}</span></a>`
           )
           .join('')}</div>`
-      : `<p class="muted">â€”</p>`;
+      : `<p class="muted">—</p>`;
 
     /* Care-hours banner: computed on the server, no client JS needed. */
     const visitorTz = String(ctx.req.headers['cf-timezone'] || '') || null;
@@ -911,9 +911,9 @@ function register(router) {
 
     await telegram.notify(
       `<b>New support message</b>\n` +
-        `Name: ${telegram.escapeHtml(name || 'â€”')}\n` +
-        `Phone: ${telegram.escapeHtml(phone || 'â€”')}\n` +
-        `Email: ${telegram.escapeHtml(email || 'â€”')}\n` +
+        `Name: ${telegram.escapeHtml(name || '—')}\n` +
+        `Phone: ${telegram.escapeHtml(phone || '—')}\n` +
+        `Email: ${telegram.escapeHtml(email || '—')}\n` +
         `Locale: ${telegram.escapeHtml(ctx.locale)}\n\n` +
         telegram.escapeHtml(message.slice(0, 1200)) +
         (replyLink ? `\n\n<a href="${replyLink}">Reply on WhatsApp</a>` : '')

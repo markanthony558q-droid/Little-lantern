@@ -404,47 +404,47 @@ async function audit({ staffId = null, action, entity = null, entityId = null, d
 
 const SEED_DESTINATIONS = [
   {
-    code: 'TH', flag: 'ðŸ‡¹ðŸ‡­', order: 1,
-    names: { en: 'Thailand', th: 'à¸›à¸£à¸°à¹€à¸—à¸¨à¹„à¸—à¸¢', ms: 'Thailand', id: 'Thailand', my: 'á€‘á€­á€¯á€„á€ºá€¸á€”á€­á€¯á€„á€ºá€„á€¶' },
+    code: 'TH', flag: '🇹🇭', order: 1,
+    names: { en: 'Thailand', th: 'ประเทศไทย', ms: 'Thailand', id: 'Thailand', my: 'ထိုင်းနိုင်ငံ' },
     cities: {
       en: 'Bangkok, Chiang Mai',
-      th: 'à¸à¸£à¸¸à¸‡à¹€à¸—à¸žà¸¯, à¹€à¸Šà¸µà¸¢à¸‡à¹ƒà¸«à¸¡à¹ˆ',
+      th: 'กรุงเทพฯ, เชียงใหม่',
       ms: 'Bangkok, Chiang Mai',
       id: 'Bangkok, Chiang Mai',
-      my: 'á€˜á€”á€ºá€€á€±á€¬á€€á€ºáŠ á€á€»á€„á€ºá€¸á€™á€­á€¯á€„á€º'
+      my: 'ဘန်ကောက်, ချင်းမိုင်'
     }
   },
   {
-    code: 'MY', flag: 'ðŸ‡²ðŸ‡¾', order: 2,
-    names: { en: 'Malaysia', th: 'à¸¡à¸²à¹€à¸¥à¹€à¸‹à¸µà¸¢', ms: 'Malaysia', id: 'Malaysia', my: 'á€™á€œá€±á€¸á€›á€¾á€¬á€¸' },
+    code: 'MY', flag: '🇲🇾', order: 2,
+    names: { en: 'Malaysia', th: 'มาเลเซีย', ms: 'Malaysia', id: 'Malaysia', my: 'မလေးရှား' },
     cities: {
       en: 'Kuala Lumpur, Penang',
-      th: 'à¸à¸±à¸§à¸¥à¸²à¸¥à¸±à¸¡à¹€à¸›à¸­à¸£à¹Œ, à¸›à¸µà¸™à¸±à¸‡',
+      th: 'กัวลาลัมเปอร์, ปีนัง',
       ms: 'Kuala Lumpur, Pulau Pinang',
       id: 'Kuala Lumpur, Penang',
-      my: 'á€€á€½á€¬á€œá€¬á€œá€™á€ºá€•á€°áŠ á€•á€®á€”á€”á€º'
+      my: 'ကွာလာလမ်ပု, ပီနန်'
     }
   },
   {
-    code: 'MM', flag: 'ðŸ‡²ðŸ‡²', order: 3,
-    names: { en: 'Myanmar', th: 'à¹€à¸¡à¸µà¸¢à¸™à¸¡à¸²', ms: 'Myanmar', id: 'Myanmar', my: 'á€™á€¼á€”á€ºá€™á€¬' },
+    code: 'MM', flag: '🇲🇲', order: 3,
+    names: { en: 'Myanmar', th: 'เมียนมา', ms: 'Myanmar', id: 'Myanmar', my: 'မြန်မာ' },
     cities: {
       en: 'Yangon, Mandalay',
-      th: 'à¸¢à¹ˆà¸²à¸‡à¸à¸¸à¹‰à¸‡, à¸¡à¸±à¸“à¸‘à¸°à¹€à¸¥à¸¢à¹Œ',
+      th: 'ย่างกุ้ง, มัณฑะเลย์',
       ms: 'Yangon, Mandalay',
       id: 'Yangon, Mandalay',
-      my: 'á€›á€”á€ºá€€á€¯á€”á€ºáŠ á€™á€”á€¹á€á€œá€±á€¸'
+      my: 'ရန်ကုန်, မန်တလေး'
     }
   },
   {
-    code: 'ID', flag: 'ðŸ‡®ðŸ‡©', order: 4,
-    names: { en: 'Indonesia', th: 'à¸­à¸´à¸™à¹‚à¸”à¸™à¸µà¹€à¸‹à¸µà¸¢', ms: 'Indonesia', id: 'Indonesia', my: 'á€¡á€„á€ºá€’á€­á€¯á€”á€®á€¸á€›á€¾á€¬á€¸' },
+    code: 'ID', flag: '🇮🇩', order: 4,
+    names: { en: 'Indonesia', th: 'อินโดนีเซีย', ms: 'Indonesia', id: 'Indonesia', my: 'အင်ဒိုနီးရှား' },
     cities: {
       en: 'Jakarta, Surabaya',
-      th: 'à¸ˆà¸²à¸à¸²à¸£à¹Œà¸•à¸², à¸ªà¸¸à¸£à¸²à¸šà¸²à¸¢à¸²',
+      th: 'จาการ์ตา, สุราบายา',
       ms: 'Jakarta, Surabaya',
       id: 'Jakarta, Surabaya',
-      my: 'á€‚á€»á€€á€¬á€á€¬áŠ á€†á€°á€›á€¬á€˜á€¬á€šá€¬'
+      my: 'ဂျကာတာ, ဆူရာဘာယာ'
     }
   }
 ];
