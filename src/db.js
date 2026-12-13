@@ -459,8 +459,14 @@ function seedDestinations() {
   );
 
   for (const d of SEED_DESTINATIONS) {
-    const exists = db.prepare('SELECT id FROM destinations WHERE country_code = ?').get(d.code);
-    if (exists) continue;
+    const exists = db.prepare('SELECT id, flag FROM destinations WHERE country_code = ?').get(d.code);
+    if (exists) {
+      // Repair flags that were stored with a broken character set (e.g. "????").
+      if (!/[\u{1F1E6}-\u{1F1FF}]{2}/u.test(String(exists.flag || ''))) {
+        db.prepare('UPDATE destinations SET flag = ? WHERE id = ?').run(d.flag, exists.id);
+      }
+      continue;
+    }
     const res = insertDest.run(d.code, d.flag, d.order);
     const id = Number(res.lastInsertRowid);
     for (const locale of ['en', 'th', 'ms', 'my', 'id']) {
